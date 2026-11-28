@@ -3,7 +3,7 @@ import { useData, useToast } from '../store.jsx';
 import { Card, Stat, Field, MoneyInput, PercentInput, Segmented, useSaving } from '../components/ui.jsx';
 import { ChartCard, TimeChart } from '../components/charts.jsx';
 import { computeCore, projectionInputs, netWorthProjection, windowFor, ledger } from '../lib/metrics.js';
-import { projectInvestments, retirementPlan } from '../lib/projections.js';
+import { projectInvestments, retirementPlan, endOfYearCashPosition } from '../lib/projections.js';
 import { averages } from '../lib/spending.js';
 import { dollars, pct, signedDollars } from '../lib/format.js';
 import { monthLabel, monthLabelLong } from '../lib/dates.js';
@@ -247,6 +247,19 @@ export default function Projections() {
     [t.investments, t.contributed, years, inputs.expectedReturn, inputs.monthlyInvestment, today],
   );
   const invEnd = inv.rows[inv.rows.length - 1];
+  const eoyCash = useMemo(
+    () => endOfYearCashPosition({
+      currentCash: t.cash,
+      budgets: data.config.budgets,
+      expenses: data.records.expenses,
+      paychecks: data.records.paychecks,
+      salary: data.records.salary,
+      activity: data.records.activity,
+      categories: data.config.categories,
+      today,
+    }),
+    [t.cash, data.config.budgets, data.records, data.config.categories, today],
+  );
 
   const save = async () => {
     const clean = {
@@ -266,6 +279,26 @@ export default function Projections() {
   return (
     <div className="stack">
       <Assumptions draft={draft} setDraft={setDraft} auto={auto} dirty={dirty} onSave={save} saving={saving} />
+
+      <Card
+        title={`Estimated Dec 31, ${eoyCash.year} cash position`}
+        subtitle="Assumes all remaining annual budget is spent and all remaining paychecks are received (reimbursements excluded)"
+      >
+        <div className="tiles">
+          <Stat label="Current cash" value={dollars(eoyCash.currentCash)} />
+          <Stat
+            label="Unreceived income"
+            value={signedDollars(eoyCash.unreceivedIncome)}
+            sub={
+              eoyCash.paycheckEst.remainingPaychecks > 0
+                ? `${eoyCash.paycheckEst.remainingPaychecks} paycheck${eoyCash.paycheckEst.remainingPaychecks === 1 ? '' : 's'} × ${dollars(eoyCash.paycheckEst.perPaycheckNet)} min net`
+                : 'No remaining paychecks in year'
+            }
+          />
+          <Stat label="Remaining budget" value={signedDollars(-eoyCash.remainingBudget)} sub="Unspent categories (excl. reimbursements)" />
+          <Stat label={`Est. Dec 31 cash`} value={dollars(eoyCash.estimatedCash)} sub={signedDollars(eoyCash.netChange)} delta={eoyCash.netChange} />
+        </div>
+      </Card>
 
       <div className="tiles">
         <Stat label="Net worth today" value={dollars(t.netWorth)} />
