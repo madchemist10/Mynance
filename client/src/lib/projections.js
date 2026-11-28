@@ -1,4 +1,6 @@
-import { addMonthKey } from './dates.js';
+import { addMonthKey, addDays, addMonths, daysBetween } from './dates.js';
+import { paycheckTotals, currentSalary, otherIncome } from './spending.js';
+import { budgetVsActual } from './budget.js';
 
 const monthlyRate = (annualPct) => (1 + (annualPct || 0) / 100) ** (1 / 12) - 1;
 
@@ -116,5 +118,121 @@ export function retirementPlan(p) {
     sustainableSpending: atRetirementReal !== null ? atRetirementReal * wr + (params.otherIncome || 0) : null,
     neededAtRetirement: Math.max(0, params.annualSpending - (params.otherIncome || 0)) / wr,
     maxSpending: lo,
+  };
+}
+
+const lower = (s) => String(s ?? '').toLowerCase();
+const isReimbursement = (name) => /reimburs/i.test(String(name ?? ''));
+
+// Estimate remaining paychecks from `today` through Dec 31 of `year` using
+// existing paychecks (minimum net excluding reimbursements, adjusted for raises)
+// and active salary records.
+function estimateRemainingPaycheckIncome({ paychecks, salary, today, year }) {
+  const yearStart = `${year}-01-01`;
+  const yearEnd = `${year}-12-31`;
+  const activeSalary = currentSalary(salary, today).total;
+  const received = [...paychecks]
+    .filter((p) => p.date && p.date <= today)
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+  const yearReceived = received.filter((p) => p.date >= yearStart);
+
+  // Determine pay cadence in days from recent paychecks (default biweekly = 14).
+  let gapDays = 14;
+  let isMonthly = false;
+  if (received.length >= 2) {
+    const rawGap = daysBetween(received[received.length - 2].date, received[received.length - 1].date);
+    if (rawGap >= 28 && rawGap <= 31) {
+      isMonthly = true;
+      gapDays = 30;
+    } else if (rawGap > 0) {
+      gapDays = rawGap;
+    }
+  }
+
+  // Count remaining pay dates after `today` through `yearEnd`.
+  const futureDates = [];
+  let cursor = received.length ? received[received.length - 1].date : today;
+  while (true) {
+    cursor = isMonthly ? addMonths(cursor, 1) : addDays(cursor, gapDays);
+    if (cursor > yearEnd) break;
+    if (cursor > today) futureDates.push(cursor);
+  }
+
+  if (!futureDates.length) {
+    return { remainingPaychecks: 0, perPaycheckNet: 0, amount: 0, basis: 'none' };
+  }
+
+  // Minimum received paycheck net (excluding reimbursements), scaled if salary increased.
+  const samplePool = yearReceived.length ? yearReceived : received;
+  if (samplePool.length) {
+    const adjustedNets = samplePool.map((p) => {
+      const t = paycheckTotals(p);
+      const cleanNet = Math.max(0, t.net - t.reimbursements);
+      const salAtDate = currentSalary(salary, p.date).total;
+      const raiseScale = salAtDate > 0 && activeSalary > salAtDate ? activeSalary / salAtDate : 1;
+      return cleanNet * raiseScale;
+    });
+    const minNet = Math.min(...adjustedNets);
+    return {
+      remainingPaychecks: futureDates.length,
+      perPaycheckNet: minNet,
+      amount: minNet * futureDates.length,
+      basis: 'min-paycheck',
+    };
+  }
+
+  // Fallback when no historical paychecks exist: estimate net from current salary.
+  if (activeSalary > 0) {
+    const periodsPerYear = isMonthly ? 12 : Math.round(365 / gapDays);
+    const estNetPerCheck = (activeSalary / periodsPerYear) * 0.72;
+    return {
+      remainingPaychecks: futureDates.length,
+      perPaycheckNet: estNetPerCheck,
+      amount: estNetPerCheck * futureDates.length,
+      basis: 'salary',
+    };
+  }
+
+  return { remainingPaychecks: 0, perPaycheckNet: 0, amount: 0, basis: 'none' };
+}
+
+// Estimated Dec 31 cash position assuming:
+// 1. All remaining annual budget (excluding reimbursement categories) is spent.
+// 2. All non-received income (projected from salary & min received paychecks, plus
+//    any scheduled non-reimbursement other income) is received.
+export function endOfYearCashPosition({ currentCash, budgets, expenses, paychecks, salary, activity, categories, today }) {
+  const year = Number(today.slice(0, 4));
+  const yearEnd = `${year}-12-31`;
+  const excludedCats = new Set(
+    (categories?.expense || [])
+      .filter((c) => c.excludeFromReimbursements || isReimbursement(c.name))
+      .map((c) => lower(c.name)),
+  );
+
+  const rawBudget = budgets?.[year] ?? budgets?.[String(year)];
+  const budgetList = Array.isArray(rawBudget) ? rawBudget : Array.isArray(rawBudget?.items) ? rawBudget.items : [];
+  const yearBudgetItems = budgetList.filter((it) => !excludedCats.has(lower(it.category)));
+   
+  const yearExpenses = (expenses || []).filter((e) => !excludedCats.has(lower(e.category)));
+  const bva = budgetVsActual(yearBudgetItems, yearExpenses, { year, month: null, today });
+  const remainingBudget = bva.rows.reduce((sum, r) => sum + Math.max(0, r.remaining), 0);
+
+  const paycheckEst = estimateRemainingPaycheckIncome({ paychecks: paychecks || [], salary: salary || [], today, year });
+  const scheduledOtherIncome = otherIncome(activity || [], categories || { activity: [] })
+    .filter((a) => a.date > today && a.date <= yearEnd && !isReimbursement(a.category))
+    .reduce((sum, a) => sum + (a.amount || 0), 0);
+
+  const unreceivedIncome = paycheckEst.amount + scheduledOtherIncome;
+  const estimatedCash = currentCash + unreceivedIncome - remainingBudget;
+
+  return {
+    year,
+    currentCash,
+    remainingBudget,
+    unreceivedIncome,
+    paycheckEst,
+    scheduledOtherIncome,
+    estimatedCash,
+    netChange: estimatedCash - currentCash,
   };
 }
