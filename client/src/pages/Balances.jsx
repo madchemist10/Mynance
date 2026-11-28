@@ -224,9 +224,20 @@ function History() {
   const info = acc ? accountTypeInfo(acc.type) : null;
   const rows = useMemo(() => {
     if (!acc) return [];
-    const list = data.records.balances.filter((b) => lower(b.account) === lower(acc.name));
+
+    const list = data.records.balances
+      .filter((b) => lower(b.account) === lower(acc.name))
+      .sort((a, b) => new Date(a.date) - new Date(b.date));
+
+    const first = list.findIndex((b) => Number(b.balance) !== 0);
+    const last = list.findLastIndex((b) => Number(b.balance) !== 0);
+
+    if (first === -1) return [];
+
+    const trimmed = list.slice(first, last + 1);
+
     let lastC = null;
-    return list.map((b) => {
+    return trimmed.map((b) => {
       if (b.contributed !== null) lastC = b.contributed;
       return { ...b, contributedCarried: lastC };
     });
