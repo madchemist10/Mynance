@@ -136,6 +136,7 @@ export function averages({ expenses, paychecks, activity, categories }, start, e
       custom,
       dailyAll: perDay(total, spendDays),
       dailyCore: perDay(core, spendDays),
+      dailyCustom: perDay(custom, spendDays),
       monthlyAll: perMonth(total, spendDays),
       monthlyCore: perMonth(core, spendDays),
       monthlyCustom: perMonth(custom, spendDays),
