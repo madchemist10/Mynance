@@ -176,60 +176,136 @@ export function monthlyInvestmentReturns(accounts, index, activity, startKey, en
 }
 
 
-
-// Daily-weighted Modified Dietz returns. Each external cash flow is weighted by
-// the fraction of the measurement period it was invested (actual transaction date).
 export function dailyInvestmentReturns(accounts, index, activity, startKey, endKey, today) {
   const inv = accounts.filter((a) => isInvestmentType(a.type));
-  const activityByAccount = new Map();
-  for (const a of activity) {
-    if ((today && a.date > today) || INTERNAL_FLOW.test(a.category || '')) continue;
-    const k = lower(a.account);
-    if (!activityByAccount.has(k)) activityByAccount.set(k, []);
-    activityByAccount.get(k).push(a);
-  }
   const out = [];
+
   for (const k of monthRange(startKey, endKey)) {
     const startDate = monthEnd(addMonthKey(k, -1));
     const endDate = today && monthEnd(k) > today ? today : monthEnd(k);
-    const periodDays = Math.max(1, daysBetween(startDate, endDate));
-    let start = 0, end = 0, flows = 0, weightedFlows = 0, n = 0;
-    for (const acc of inv) {
+
+    // Include only accounts with valuations at both period boundaries.
+    const eligible = inv.filter((acc) => {
       const a0 = valueAsOf(index, acc.name, startDate);
       const a1 = valueAsOf(index, acc.name, endDate);
-      if (!a0 || !a1) continue;
-      n++;
-      start += a0.balance;
-      end += a1.balance;
-      const acts = (activityByAccount.get(lower(acc.name)) || []).filter((a) => a.date > startDate && a.date <= endDate);
-      const flow = a0.contributed !== null && a1.contributed !== null
-        ? a1.contributed - a0.contributed
-        : acts.reduce((sum, a) => sum + (a.amount || 0), 0);
-      flows += flow;
-      const activityTotal = acts.reduce((sum, a) => sum + (a.amount || 0), 0);
-      if (acts.length && Math.abs(activityTotal) > 0.0001 && Math.abs(activityTotal - flow) < Math.max(1, Math.abs(flow) * 0.02)) {
-        weightedFlows += acts.reduce((sum, a) => sum + (a.amount || 0) * (daysBetween(a.date, endDate) / periodDays), 0);
-      } else {
-        // Contribution snapshots lack transaction dates; retain a neutral midpoint
-        // weight rather than inventing timing for those flows.
-        weightedFlows += flow / 2;
+      return a0 && a1;
+    });
+
+    if (!eligible.length) continue;
+
+    const portfolioValue = (date) => {
+      let balance = 0;
+      let contributed = 0;
+
+      for (const acc of eligible) {
+        const v = valueAsOf(index, acc.name, date);
+
+        if (!v || v.contributed === null) {
+          return null;
+        }
+
+        balance += v.balance;
+        contributed += v.contributed;
+      }
+
+      return { balance, contributed };
+    };
+
+    const first = portfolioValue(startDate);
+    const last = portfolioValue(endDate);
+
+    if (!first || !last) continue;
+
+    // All valuation dates within the measurement period.
+    const dates = new Set([endDate]);
+
+    for (const acc of eligible) {
+      const snapshots = index.get(lower(acc.name)) || [];
+
+      for (const snapshot of snapshots) {
+        if (snapshot.date > startDate && snapshot.date <= endDate) {
+          dates.add(snapshot.date);
+        }
       }
     }
-    if (!n) continue;
-    const gain = end - start - flows;
-    const denom = start + weightedFlows;
-    out.push({ month: k, start, end, flows, gain, return: denom > 0 ? gain / denom : null });
+
+    const sortedDates = [...dates].sort();
+
+    let previous = first;
+    let linkedReturn = 1;
+    let valid = true;
+
+    for (const date of sortedDates) {
+      const current = portfolioValue(date);
+
+      if (!current) {
+        valid = false;
+        break;
+      }
+
+      const flow = current.contributed - previous.contributed;
+
+      if (previous.balance <= 0) {
+        valid = false;
+        break;
+      }
+
+      const periodReturn =
+        (current.balance - previous.balance - flow) / previous.balance;
+
+      // Cannot geometrically link a return below -100%.
+      if (periodReturn < -1) {
+        valid = false;
+        break;
+      }
+
+      linkedReturn *= 1 + periodReturn;
+      previous = current;
+    }
+
+    const flows = last.contributed - first.contributed;
+    const gain = last.balance - first.balance - flows;
+
+    out.push({
+      month: k,
+      start: first.balance,
+      end: last.balance,
+      flows,
+      gain,
+      return: valid ? linkedReturn - 1 : null
+    });
   }
   return out;
 }
 
 // Chain monthly returns into an annualized (time-weighted) rate.
 export function annualizeReturns(monthly) {
-  const valid = monthly.filter((m) => m.return !== null && Number.isFinite(m.return));
+  const valid = monthly.filter(
+    (m) => m.return !== null && Number.isFinite(m.return)
+  );
+
   if (!valid.length) return null;
-  const growth = valid.reduce((g, m) => g * (1 + m.return), 1);
+
+  const growth = valid.reduce(
+    (g, m) => g * (1 + m.return),
+    1
+  );
+
   if (growth <= 0) return -1;
-  return growth ** (12 / valid.length) - 1;
+
+  // Number of calendar months represented by the series.
+  const firstMonth = valid[0].month;
+  const lastMonth = valid[valid.length - 1].month;
+
+  const [firstYear, firstM] = firstMonth.split("-").map(Number);
+  const [lastYear, lastM] = lastMonth.split("-").map(Number);
+
+  const months =
+    (lastYear - firstYear) * 12 + (lastM - firstM) + 1;
+
+  if (months <= 0) return null;
+
+  return growth ** (12 / months) - 1;
 }
 
 export function cumulativeReturn(monthly) {
