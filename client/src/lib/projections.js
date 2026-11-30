@@ -127,73 +127,122 @@ const isReimbursement = (name) => /reimburs/i.test(String(name ?? ''));
 // Estimate remaining paychecks from `today` through Dec 31 of `year` using
 // existing paychecks (minimum net excluding reimbursements, adjusted for raises)
 // and active salary records.
-function estimateRemainingPaycheckIncome({ paychecks, salary, today, year }) {
+
+function estimateRemainingPaycheckIncome({
+  paychecks,
+  salary,
+  today,
+  year,
+  bonusPaycheckNet = 0,
+}) {
   const yearStart = `${year}-01-01`;
   const yearEnd = `${year}-12-31`;
   const activeSalary = currentSalary(salary, today).total;
+
   const received = [...paychecks]
     .filter((p) => p.date && p.date <= today)
-    .sort((a, b) => (a.date < b.date ? -1 : 1));
-  const yearReceived = received.filter((p) => p.date >= yearStart);
+    .sort((a, b) => a.date.localeCompare(b.date));
 
-  // Determine pay cadence in days from recent paychecks (default biweekly = 14).
-  let gapDays = 14;
-  let isMonthly = false;
-  if (received.length >= 2) {
-    const rawGap = daysBetween(received[received.length - 2].date, received[received.length - 1].date);
-    if (rawGap >= 28 && rawGap <= 31) {
-      isMonthly = true;
-      gapDays = 30;
-    } else if (rawGap > 0) {
-      gapDays = rawGap;
+  const yearReceived = received.filter(
+    (p) => p.date >= yearStart && p.date <= yearEnd
+  );
+
+  // Regular pay dates: 15th and last day of each month.
+  const futureDates = [];
+
+  for (let month = 1; month <= 12; month++) {
+    const monthString = String(month).padStart(2, "0");
+    const lastDay = new Date(year, month, 0).getDate();
+
+    const dates = [
+      `${year}-${monthString}-15`,
+      `${year}-${monthString}-${String(lastDay).padStart(2, "0")}`,
+    ];
+
+    for (const date of dates) {
+      if (date > today && date <= yearEnd) {
+        futureDates.push(date);
+      }
     }
   }
 
-  // Count remaining pay dates after `today` through `yearEnd`.
-  const futureDates = [];
-  let cursor = received.length ? received[received.length - 1].date : today;
-  while (true) {
-    cursor = isMonthly ? addMonths(cursor, 1) : addDays(cursor, gapDays);
-    if (cursor > yearEnd) break;
-    if (cursor > today) futureDates.push(cursor);
-  }
-
   if (!futureDates.length) {
-    return { remainingPaychecks: 0, perPaycheckNet: 0, amount: 0, basis: 'none' };
+    return {
+      remainingPaychecks: 0,
+      perPaycheckNet: 0,
+      amount: 0,
+      bonusAmount: Math.max(0, bonusPaycheckNet),
+      basis: "none",
+    };
   }
 
-  // Minimum received paycheck net (excluding reimbursements), scaled if salary increased.
-  const samplePool = yearReceived.length ? yearReceived : received;
+  // Exclude bonus-only paychecks where gross income is 0.00.
+  const regularPaychecks = yearReceived.filter((p) => {
+    const totals = paycheckTotals(p);
+    return Number(totals.gross) > 0;
+  });
+
+  // Use current-year regular paychecks when available.
+  // Otherwise, use regular paychecks from previous years.
+  const samplePool = regularPaychecks.length
+    ? regularPaychecks
+    : received.filter((p) => {
+        const totals = paycheckTotals(p);
+        return Number(totals.gross) > 0;
+      });
+
   if (samplePool.length) {
     const adjustedNets = samplePool.map((p) => {
-      const t = paycheckTotals(p);
-      const cleanNet = Math.max(0, t.net - t.reimbursements);
-      const salAtDate = currentSalary(salary, p.date).total;
-      const raiseScale = salAtDate > 0 && activeSalary > salAtDate ? activeSalary / salAtDate : 1;
+      const totals = paycheckTotals(p);
+
+      const cleanNet = Math.max(
+        0,
+        totals.net - totals.reimbursements
+      );
+
+      const salaryAtDate = currentSalary(salary, p.date).total;
+
+      const raiseScale =
+        salaryAtDate > 0 && activeSalary > salaryAtDate
+          ? activeSalary / salaryAtDate
+          : 1;
+
       return cleanNet * raiseScale;
     });
+
     const minNet = Math.min(...adjustedNets);
+
     return {
       remainingPaychecks: futureDates.length,
       perPaycheckNet: minNet,
       amount: minNet * futureDates.length,
-      basis: 'min-paycheck',
+      bonusAmount: Math.max(0, bonusPaycheckNet),
+      basis: "min-paycheck",
     };
   }
 
-  // Fallback when no historical paychecks exist: estimate net from current salary.
+  // Fallback when no historical regular paychecks exist.
   if (activeSalary > 0) {
-    const periodsPerYear = isMonthly ? 12 : Math.round(365 / gapDays);
-    const estNetPerCheck = (activeSalary / periodsPerYear) * 0.72;
+    const periodsPerYear = 24;
+    const estimatedNetPerCheck =
+      (activeSalary / periodsPerYear) * 0.72;
+
     return {
       remainingPaychecks: futureDates.length,
-      perPaycheckNet: estNetPerCheck,
-      amount: estNetPerCheck * futureDates.length,
-      basis: 'salary',
+      perPaycheckNet: estimatedNetPerCheck,
+      amount: estimatedNetPerCheck * futureDates.length,
+      bonusAmount: Math.max(0, bonusPaycheckNet),
+      basis: "salary",
     };
   }
 
-  return { remainingPaychecks: 0, perPaycheckNet: 0, amount: 0, basis: 'none' };
+  return {
+    remainingPaychecks: 0,
+    perPaycheckNet: 0,
+    amount: 0,
+    bonusAmount: Math.max(0, bonusPaycheckNet),
+    basis: "none",
+  };
 }
 
 // Estimated Dec 31 cash position assuming:
