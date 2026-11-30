@@ -35,6 +35,7 @@ export default function Activity() {
   const counted = filtered.filter((a) => a.date <= today);
   const moneyIn = counted.filter((a) => a.amount > 0).reduce((s, a) => s + a.amount, 0);
   const moneyOut = counted.filter((a) => a.amount < 0).reduce((s, a) => s + a.amount, 0);
+  const delta = moneyIn + moneyOut;
   const income = counted.filter((a) => incomeCats.has(lower(a.category)) && a.amount > 0).reduce((s, a) => s + a.amount, 0);
 
   // Estimate balances from the latest recorded snapshot plus all later activity,
@@ -99,6 +100,7 @@ export default function Activity() {
         <Stat label="Projected account balance" value={balanceEstimates.length ? dollars(projectedBalance) : '—'} sub="Includes future-dated activity and card expenses/payments" />
         <Stat label="Money in" value={dollars(moneyIn)} />
         <Stat label="Money out" value={dollars(-moneyOut)} />
+        <Stat label="Delta" value={dollars(delta)} sub="Money in minus money out" />
         <Stat label="Counted as income" value={dollars(income)} />
       </div>
 
