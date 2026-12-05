@@ -172,7 +172,9 @@ function Accounts() {
   const confirm = useConfirm();
   const usage = useUsage();
   const [editing, setEditing] = useState(null);
+  const [showArchived, setShowArchived] = useState(false);
   const accounts = data.config.accounts;
+  const visibleAccounts = accounts.filter((a) => showArchived || !a.archived);
 
   const toggleArchive = async (acc) => {
     if (!acc.archived) {
@@ -194,7 +196,7 @@ function Accounts() {
   };
 
   const groups = Object.keys(ACCOUNT_GROUPS)
-    .map((g) => ({ g, label: ACCOUNT_GROUPS[g], list: accounts.filter((a) => accountTypeInfo(a.type).group === g) }))
+    .map((g) => ({ g, label: ACCOUNT_GROUPS[g], list: visibleAccounts.filter((a) => accountTypeInfo(a.type).group === g) }))
     .filter((x) => x.list.length);
 
   return (
@@ -202,13 +204,21 @@ function Accounts() {
       title="Accounts"
       subtitle="Checking, savings, credit cards, investment and retirement accounts, your home and its mortgage"
       actions={
-        <button className="btn primary sm" onClick={() => setEditing({})}>
-          <IconPlus /> Add account
-        </button>
+        <div className="row" style={{ gap: 8 }}>
+          <button
+            className="btn sm"
+            onClick={() => setShowArchived((v) => !v)}
+          >
+            {showArchived ? 'Hide archived' : 'Show archived'}
+          </button>
+          <button className="btn primary sm" onClick={() => setEditing({})}>
+            <IconPlus /> Add account
+          </button>
+        </div>
       }
       flush
     >
-      {!accounts.length ? (
+      {!visibleAccounts.length ? (
         <Empty title="No accounts yet" action={<button className="btn primary" onClick={() => setEditing({})}>Add your first account</button>}>
           Tip: add a “Home” account for your home's value and a “Mortgage” account for the loan to track home equity. Have your history in a
           spreadsheet? <a href="#/settings?tab=import">Import it</a> and accounts are created for you.
