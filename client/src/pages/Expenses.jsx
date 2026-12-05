@@ -56,12 +56,14 @@ export default function Expenses() {
   const [subcategory, setSubcategory] = useState('');
   const [method, setMethod] = useState('');
   const [q, setQ] = useState('');
+  const [showPending, setShowPending] = useState(false);
   const [limit, setLimit] = useState(PAGE);
 
   const [start, end] = periodRange(period, today);
   const filtered = useMemo(() => {
     const query = lower(q.trim());
     return data.records.expenses
+      .filter((a) => showPending || a.date <= today)
       .filter((e) => (!start || e.date >= start) && (!end || e.date <= end))
       .filter((e) => !category || lower(e.category) === lower(category))
       .filter((e) => !subcategory || lower(e.subcategory) === lower(subcategory))
@@ -69,7 +71,7 @@ export default function Expenses() {
       .filter((e) => !query || [e.vendor, e.notes, e.category, e.subcategory, e.payment_method].some((v) => lower(v).includes(query)) || String(e.amount).includes(query))
       .slice()
       .reverse();
-  }, [data.records.expenses, start, end, category, subcategory, method, q]);
+  }, [data.records.expenses, start, end, category, subcategory, showPending, method, q]);
 
   const reimbursementCats = new Set(data.config.categories.expense.filter((c) => c.excludeFromReimbursements).map((c) => lower(c.name)));
   const counted = filtered.filter((e) => e.date <= today && !reimbursementCats.has(lower(e.category)));
@@ -115,6 +117,13 @@ export default function Expenses() {
           <input className="input sm" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search vendor, notes…" aria-label="Search" />
         </div>
         <span className="spacer" />
+        <button
+          className={`btn sm ${showPending ? 'primary' : 'ghost'}`}
+          onClick={() => setShowPending((v) => !v)}
+          aria-pressed={showPending}
+        >
+          {showPending ? 'Hide pending' : 'Show pending'}
+        </button>
         <a className="btn sm ghost" href="/api/export/expenses.csv" download>
           <IconDownload /> CSV
         </a>
