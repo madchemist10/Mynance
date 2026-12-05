@@ -17,6 +17,7 @@ export default function Activity() {
   const [period, setPeriod] = usePref('activity.period', 'ytd');
   const [account, setAccount] = useState('');
   const [category, setCategory] = useState('');
+  const [showPending, setShowPending] = useState(false);
   const [start, end] = periodRange(period, today);
 
   const incomeCats = new Set(data.config.categories.activity.filter((c) => c.countsAsIncome).map((c) => lower(c.name)));
@@ -24,12 +25,13 @@ export default function Activity() {
   const filtered = useMemo(
     () =>
       data.records.activity
+        .filter((a) => showPending || a.date <= today)
         .filter((a) => (!start || a.date >= start) && (!end || a.date <= end))
         .filter((a) => !account || lower(a.account) === lower(account))
         .filter((a) => !category || lower(a.category) === lower(category))
         .slice()
         .reverse(),
-    [data.records.activity, start, end, account, category],
+    [data.records.activity, start, end, account, category, showPending, today],
   );
 
   const counted = filtered.filter((a) => a.date <= today);
@@ -87,6 +89,13 @@ export default function Activity() {
         <Select small value={account} onChange={setAccount} options={accountOptions(data.config, { keep: account })} placeholder="All accounts" aria-label="Account" style={{ width: 'auto' }} />
         <Select small value={category} onChange={setCategory} options={activityCategoryOptions(data.config, category)} placeholder="All categories" aria-label="Category" style={{ width: 'auto' }} />
         <span className="spacer" />
+        <button
+          className={`btn sm ${showPending ? 'primary' : 'ghost'}`}
+          onClick={() => setShowPending((v) => !v)}
+          aria-pressed={showPending}
+        >
+          {showPending ? 'Hide pending' : 'Show pending'}
+        </button>
         <a className="btn sm ghost" href="/api/export/activity.csv" download>
           <IconDownload /> CSV
         </a>
