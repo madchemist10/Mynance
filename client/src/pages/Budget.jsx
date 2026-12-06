@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useData, useToast, usePref } from '../store.jsx';
 import { Card, Stat, Tabs, Segmented, Select, Field, MoneyInput, Modal, Empty, Meter, PercentInput, useConfirm, useSaving } from '../components/ui.jsx';
 import { ChartCard, BarsChart, TimeChart } from '../components/charts.jsx';
@@ -395,6 +395,135 @@ function Plan({ year, setTab }) {
   );
 }
 
+function comparisonFor(a, b) {
+  const difference = b - a;
+  const change = a === 0 ? (b === 0 ? 0 : null) : (difference / a) * 100;
+  return { difference, change };
+}
+
+function ChangeValue({ a, b }) {
+  const { difference, change } = comparisonFor(a, b);
+  const label = change === null ? 'New (base $0)' : `${change > 0 ? '+' : ''}${change.toFixed(1)}%`;
+  const tone = difference > 0 ? 'bad' : difference < 0 ? 'accent' : '';
+  return (
+    <span className="stack" style={{ alignItems: 'flex-end', gap: 2 }}>
+      <strong className={tone ? `badge ${tone}` : 'badge'}>{label}</strong>
+      <span className="small muted">{difference > 0 ? '+' : difference < 0 ? '−' : ''}{dollars(Math.abs(difference))}</span>
+    </span>
+  );
+}
+
+function BudgetCompare({ year }) {
+  const { data } = useData();
+  const budgets = data.config.budgets || {};
+  const availableYears = [...new Set([...Object.keys(budgets), year, String(Number(year) - 1)])].sort();
+  const [baseYear, setBaseYear] = useState(String(Number(year) - 1));
+  const [compareYear, setCompareYear] = useState(year);
+  useEffect(() => {
+    setCompareYear(year);
+    setBaseYear(String(Number(year) - 1));
+  }, [year]);
+  const baseItems = budgets[baseYear]?.items || [];
+  const compareItems = budgets[compareYear]?.items || [];
+  const categories = expenseCategoryOptions(data.config).map(optionValue).filter(Boolean);
+  const totalA = baseItems.reduce((sum, item) => sum + (Number(item.annual) || 0), 0);
+  const totalB = compareItems.reduce((sum, item) => sum + (Number(item.annual) || 0), 0);
+  const totalChange = comparisonFor(totalA, totalB);
+
+  const sumCategory = (items, category) => items
+    .filter((item) => lower(item.category) === lower(category))
+    .reduce((sum, item) => sum + (Number(item.annual) || 0), 0);
+  const sumSubcategory = (items, category, subcategory) => items
+    .filter((item) => lower(item.category) === lower(category) && lower(item.subcategory) === lower(subcategory))
+    .reduce((sum, item) => sum + (Number(item.annual) || 0), 0);
+
+  return (
+    <div className="stack">
+      <Card title="Compare two budgets" subtitle="Compare annual planned amounts by category and subcategory. Percent change is measured from the first year to the second.">
+        <div className="form-grid" style={{ maxWidth: 680 }}>
+          <Field label="First year (baseline)">
+            <Select value={baseYear} onChange={setBaseYear} options={availableYears.map((y) => ({ value: y, label: y }))} />
+          </Field>
+          <Field label="Second year (comparison)">
+            <Select value={compareYear} onChange={setCompareYear} options={availableYears.map((y) => ({ value: y, label: y }))} />
+          </Field>
+        </div>
+        <div className="tiles" style={{ marginTop: 16 }}>
+          <Stat label={`${baseYear} total`} value={dollars(totalA)} />
+          <Stat label={`${compareYear} total`} value={dollars(totalB)} />
+          <Stat label="Overall change" value={totalChange.change === null ? 'New' : `${totalChange.change > 0 ? '+' : ''}${totalChange.change.toFixed(1)}%`} sub={`${totalChange.difference > 0 ? '+' : totalChange.difference < 0 ? '−' : ''}${dollars(Math.abs(totalChange.difference))}`} />
+        </div>
+        {!budgets[baseYear] && <p className="small muted">No saved budget for {baseYear}; its amounts are treated as $0.</p>}
+        {!budgets[compareYear] && <p className="small muted">No saved budget for {compareYear}; its amounts are treated as $0.</p>}
+      </Card>
+
+      <Card title="Category and subcategory comparison" subtitle={`${baseYear} → ${compareYear}. Positive percentages mean the second year's budget is higher; negative means lower.`} flush>
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Category / subcategory</th>
+                <th className="num">{baseYear}</th>
+                <th className="num">{compareYear}</th>
+                <th className="num">Change</th>
+              </tr>
+            </thead>
+            <tbody>
+              {categories.map((category) => {
+                const a = sumCategory(baseItems, category);
+                const b = sumCategory(compareItems, category);
+                const subcategories = subcategoryOptions(data.config, category).map(optionValue).filter(Boolean);
+                const relevantSubs = subcategories.filter((subcategory) =>
+                  baseItems.some((item) => lower(item.category) === lower(category) && lower(item.subcategory) === lower(subcategory)) ||
+                  compareItems.some((item) => lower(item.category) === lower(category) && lower(item.subcategory) === lower(subcategory))
+                );
+                const hasWholeA = baseItems.some((item) => lower(item.category) === lower(category) && !String(item.subcategory ?? '').trim());
+                const hasWholeB = compareItems.some((item) => lower(item.category) === lower(category) && !String(item.subcategory ?? '').trim());
+                return (
+                  <React.Fragment key={category}>
+                    <tr>
+                      <td><strong>{category}</strong></td>
+                      <td className="num">{dollars(a)}</td>
+                      <td className="num">{dollars(b)}</td>
+                      <td className="num"><ChangeValue a={a} b={b} /></td>
+                    </tr>
+                    {relevantSubs.map((subcategory) => {
+                      const subA = sumSubcategory(baseItems, category, subcategory);
+                      const subB = sumSubcategory(compareItems, category, subcategory);
+                      return (
+                        <tr key={`${category}-${subcategory}`}>
+                          <td><span className="cell-sub" style={{ paddingLeft: 16 }}>↳ {subcategory}</span></td>
+                          <td className="num">{dollars(subA)}</td>
+                          <td className="num">{dollars(subB)}</td>
+                          <td className="num"><ChangeValue a={subA} b={subB} /></td>
+                        </tr>
+                      );
+                    })}
+                    {(hasWholeA || hasWholeB) && (
+                      <tr>
+                        <td colSpan={4} className="small muted">Whole-category amount is included in the category total, but cannot be assigned to individual subcategories.</td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td>Total</td>
+                <td className="num">{dollars(totalA)}</td>
+                <td className="num">{dollars(totalB)}</td>
+                <td className="num"><ChangeValue a={totalA} b={totalB} /></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </Card>
+      <p className="small muted">A positive change means an increase; a negative change means a decrease. If the first year's amount is $0 and the second year's amount is above $0, the percentage is undefined, so the row is marked “New” and the dollar difference is shown. Subcategory rows include only subcategories with an explicit budget entry in at least one of the selected years.</p>
+    </div>
+  );
+}
+
 function Track({ year }) {
   const { data, today } = useData();
   const { items } = useBudget(year);
@@ -643,11 +772,13 @@ export default function Budget() {
         options={[
           { value: 'track', label: 'Budget vs actual' },
           { value: 'plan', label: 'Plan' },
+          { value: 'compare', label: 'Compare budgets' },
           { value: 'next', label: `Project ${Number(year) + 1}` },
         ]}
       />
       {activeTab === 'plan' && <Plan year={year} setTab={setTab} />}
       {activeTab === 'track' && <Track year={year} />}
+      {activeTab === 'compare' && <BudgetCompare year={year} />}
       {activeTab === 'next' && <NextYear year={year} />}
     </div>
   );
