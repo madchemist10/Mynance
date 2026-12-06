@@ -105,7 +105,138 @@ function LineForm({ year, initial, index, onDone }) {
   );
 }
 
+function optionValue(option) {
+  return typeof option === 'string' ? option : String(option?.value ?? option?.label ?? '');
+}
+
+function getBudgetCompleteness(config, items) {
+  const categories = expenseCategoryOptions(config)
+    .map(optionValue)
+    .filter(Boolean);
+
+  return categories.map((category) => {
+    const categoryItems = items.filter((item) => lower(item.category) === lower(category));
+    const subcategories = subcategoryOptions(config, category).map(optionValue).filter(Boolean);
+    const hasWholeCategory = categoryItems.some((item) => !String(item.subcategory ?? '').trim());
+    const covered = new Set(
+      categoryItems
+        .map((item) => String(item.subcategory ?? '').trim())
+        .filter(Boolean)
+        .map(lower)
+    );
+    const missingSubcategories = hasWholeCategory
+      ? []
+      : subcategories.filter((subcategory) => !covered.has(lower(subcategory)));
+    const mentioned = categoryItems.length > 0;
+    const complete = mentioned && (hasWholeCategory || missingSubcategories.length === 0);
+
+    return {
+      category,
+      mentioned,
+      complete,
+      hasWholeCategory,
+      subcategoryCount: subcategories.length,
+      coveredCount: hasWholeCategory ? subcategories.length : subcategories.length - missingSubcategories.length,
+      missingSubcategories,
+    };
+  });
+}
+
+function BudgetCompleteness({ config, items, onQuickAdd }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const results = getBudgetCompleteness(config, items);
+  const completeCount = results.filter((result) => result.complete).length;
+  const incomplete = results.filter((result) => result.mentioned && !result.complete);
+  const missing = results.filter((result) => !result.mentioned);
+
+  return (
+    <Card
+      title="Budget completeness"
+      subtitle="Checks every expense category and its available subcategories. A Whole Category entry covers all subcategories."
+      actions={
+        <button
+          className="btn sm ghost"
+          type="button"
+          aria-expanded={!collapsed}
+          onClick={() => setCollapsed((value) => !value)}
+        >
+          {collapsed ? 'Expand' : 'Collapse'}
+        </button>
+      }
+    >
+      {!collapsed && <>
+      <div className="tiles">
+        <Stat label="Complete" value={completeCount} sub={`of ${results.length} categories`} />
+        <Stat label="Incomplete" value={incomplete.length} sub="Missing subcategories" />
+        <Stat label="Missing" value={missing.length} sub="No budget entry" />
+      </div>
+      {results.length === 0 ? (
+        <Empty title="No expense categories found">
+          Check that your expense categories are configured.
+        </Empty>
+      ) : (
+        <div className="list" style={{ marginTop: 16 }}>
+          {results.map((result) => (
+            <div className="list-item" key={result.category}>
+              <div className="row between" style={{ alignItems: 'center', gap: 12 }}>
+                <span className="cell-main">{result.category}</span>
+                <span className="row" style={{ alignItems: 'center', gap: 8 }}>
+                  {!result.mentioned && (
+                    <button className="btn sm" type="button" onClick={() => onQuickAdd(result.category, '')}>
+                      Add $0 category
+                    </button>
+                  )}
+                  {result.complete ? (
+                  <span className="badge accent">Complete</span>
+                ) : result.mentioned ? (
+                  <span className="badge warn">Incomplete</span>
+                ) : (
+                  <span className="badge bad">Missing category</span>
+                )}
+                </span>
+              </div>
+              {result.complete ? (
+                <div className="small muted">
+                  {result.hasWholeCategory
+                    ? 'Whole Category entry covers all subcategories.'
+                    : result.subcategoryCount
+                      ? `All ${result.subcategoryCount} subcategories are budgeted.`
+                      : 'Category budget entry is present; no subcategories are defined.'}
+                </div>
+              ) : (
+                <div className="stack" style={{ gap: 8 }}>
+                  {result.mentioned ? (
+                    <div className="small muted">
+                      {result.coveredCount} of {result.subcategoryCount} subcategories budgeted
+                    </div>
+                  ) : (
+                    <div className="small muted">No budget line exists for this category or its subcategories.</div>
+                  )}
+                  {result.missingSubcategories.length > 0 && (
+                    <div className="stack" style={{ gap: 6 }}>
+                      {result.missingSubcategories.map((subcategory) => (
+                        <div className="row between" key={subcategory} style={{ alignItems: 'center', gap: 12 }}>
+                          <span className="small">{subcategory}</span>
+                          <button className="btn sm" type="button" onClick={() => onQuickAdd(result.category, subcategory)}>
+                            Add $0
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      </>}
+    </Card>
+  );
+}
+
 function Plan({ year, setTab }) {
+  const { data } = useData();
   const { items, exists, save, budgets } = useBudget(year);
   const toast = useToast();
   const confirm = useConfirm();
@@ -134,6 +265,15 @@ function Plan({ year, setTab }) {
         <Stat label="Variable" value={dollars(totals.variable)} sub={totals.total ? `${pct(totals.variable / totals.total, 0)} of plan` : ''} />
         <Stat label="Per month (avg)" value={dollars(totals.total / 12)} sub={`${dollars(totals.fixed / 12)} fixed + ${dollars(totals.variable / 12)} variable`} />
       </div>
+
+      <BudgetCompleteness
+        config={data.config}
+        items={items}
+        onQuickAdd={async (category, subcategory) => {
+          await save([...items, { category, subcategory, kind: 'variable', annual: 0 }]);
+          toast(`Added $0 budget for ${subcategory || category}`);
+        }}
+      />
 
       <Card
         title="Annual spend plan"
