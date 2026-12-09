@@ -138,6 +138,16 @@ function Paychecks() {
                   <td className="num hide-mobile">{money(sum.benefits)}</td>
                   <td className="num">{money(sum.net)}</td>
                 </tr>
+                <tr>
+                  <td>% of gross</td>
+                  <td className="hide-mobile" />
+                  <td className="num">{sum.gross ? pct(1) : '—'}</td>
+                  <td className="num hide-mobile">{sum.gross ? pct(sum.reimbursements / sum.gross) : '—'}</td>
+                  <td className="num hide-mobile">{sum.gross ? pct(sum.taxes / sum.gross) : '—'}</td>
+                  <td className="num hide-mobile">{sum.gross ? pct(sum.retirement / sum.gross) : '—'}</td>
+                  <td className="num hide-mobile">{sum.gross ? pct(sum.benefits / sum.gross) : '—'}</td>
+                  <td className="num">{sum.gross ? pct((sum.net - sum.reimbursements) / sum.gross) : '—'}</td>
+                </tr>
               </tfoot>
             </table>
           </div>
