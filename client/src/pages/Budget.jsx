@@ -7,6 +7,7 @@ import { budgetTotals, budgetByMonth, budgetVsActual, burnDown, projectSpending 
 import { dollars, money, pct } from '../lib/format.js';
 import { MONTH_NAMES, formatDate } from '../lib/dates.js';
 import { expenseCategoryOptions, subcategoryOptions } from '../lib/options.js';
+import { estimatedAnnualNetIncome } from '../lib/projections.js';
 
 const lower = (s) => String(s ?? '').toLowerCase();
 const ALL = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -236,13 +237,31 @@ function BudgetCompleteness({ config, items, onQuickAdd }) {
 }
 
 function Plan({ year, setTab }) {
-  const { data } = useData();
+  const { data, today } = useData();
   const { items, exists, save, budgets } = useBudget(year);
   const toast = useToast();
   const confirm = useConfirm();
   const [editing, setEditing] = useState(null);
   const totals = budgetTotals(items);
   const monthly = budgetByMonth(items);
+  const incomeProjection = useMemo(() => {
+    if (year !== today.slice(0, 4)) return null;
+
+    return estimatedAnnualNetIncome({
+      paychecks: data.records.paychecks,
+      salary: data.records.salary,
+      today,
+    });
+  }, [
+    year,
+    today,
+    data.records.paychecks,
+    data.records.salary,
+  ]);
+
+  const estimatedLeftover = incomeProjection
+    ? incomeProjection.total - totals.total
+    : null;
   const prevYear = String(Number(year) - 1);
 
   const remove = async (i) => {
@@ -264,6 +283,7 @@ function Plan({ year, setTab }) {
         <Stat label="Fixed" value={dollars(totals.fixed)} sub={totals.total ? `${pct(totals.fixed / totals.total, 0)} of plan` : ''} />
         <Stat label="Variable" value={dollars(totals.variable)} sub={totals.total ? `${pct(totals.variable / totals.total, 0)} of plan` : ''} />
         <Stat label="Per month (avg)" value={dollars(totals.total / 12)} sub={`${dollars(totals.fixed / 12)} fixed + ${dollars(totals.variable / 12)} variable`} />
+        <Stat label="Estimated leftover" value={estimatedLeftover !== null ? dollars(estimatedLeftover) : '—'} sub={incomeProjection ? `${dollars(incomeProjection.total)} estimated annual net income` : 'Available for the current year'} />
       </div>
 
       <BudgetCompleteness
