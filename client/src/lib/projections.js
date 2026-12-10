@@ -285,3 +285,37 @@ export function endOfYearCashPosition({ currentCash, budgets, expenses, paycheck
     netChange: estimatedCash - currentCash,
   };
 }
+
+// Estimated annual net income:
+// 1. Actual net income received this year.
+// 2. Estimated net income from remaining paychecks.
+export function estimatedAnnualNetIncome({
+  paychecks = [],
+  salary = [],
+  today,
+}) {
+  const year = Number(today.slice(0, 4));
+  const yearStart = `${year}-01-01`;
+
+  const receivedNet = paychecks
+    .filter((p) => p.date >= yearStart && p.date <= today)
+    .reduce((sum, p) => {
+      const totals = paycheckTotals(p);
+      return sum + Math.max(0, totals.net - totals.reimbursements);
+    }, 0);
+
+  const remaining = estimateRemainingPaycheckIncome({
+    paychecks,
+    salary,
+    today,
+    year,
+  });
+
+  return {
+    year,
+    receivedNet,
+    remainingNet: remaining.amount,
+    remainingPaychecks: remaining.remainingPaychecks,
+    total: receivedNet + remaining.amount,
+  };
+}
