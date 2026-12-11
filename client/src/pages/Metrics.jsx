@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useData, usePref } from '../store.jsx';
-import { Card, Stat, Tabs, Segmented, Select, Empty } from '../components/ui.jsx';
+import { Card, Stat, Tabs, Segmented, Select, Empty, Field } from '../components/ui.jsx';
 import { ChartCard, BarsChart, TimeChart, Donut, RankedBars, colorMap, NEUTRAL } from '../components/charts.jsx';
 import { computeCore, ledger } from '../lib/metrics.js';
 import { expenseBreakdown, averages, monthlyCashflow } from '../lib/spending.js';
@@ -89,6 +89,149 @@ function Spending({ start, end, exclude }) {
           </div>
         </Card>
       </div>
+    </div>
+  );
+}
+
+
+// ---------------- Year-over-year expense comparison ----------------
+function comparisonFor(a, b) {
+  const difference = b - a;
+  const change = a === 0 ? (b === 0 ? 0 : null) : (difference / a) * 100;
+  return { difference, change };
+}
+
+function ChangeValue({ a, b }) {
+  const { difference, change } = comparisonFor(a, b);
+  const label = change === null ? 'New (base $0)' : `${change > 0 ? '+' : ''}${change.toFixed(1)}%`;
+  const tone = difference > 0 ? 'bad' : difference < 0 ? 'accent' : '';
+  return (
+    <span className="stack" style={{ alignItems: 'flex-end', gap: 2 }}>
+      <strong className={tone ? `badge ${tone}` : 'badge'}>{label}</strong>
+      <span className="small muted">{difference > 0 ? '+' : difference < 0 ? '−' : ''}{dollars(Math.abs(difference))}</span>
+    </span>
+  );
+}
+
+function ExpenseCompare({ exclude }) {
+  const { data, today } = useData();
+  const expenseYears = useMemo(() => {
+    const ys = [...new Set(data.records.expenses
+      .filter((r) => r.date && r.date <= today)
+      .map((r) => r.date.slice(0, 4)))].sort();
+    return ys.length ? ys : [today.slice(0, 4)];
+  }, [data.records.expenses, today]);
+  const [baseYear, setBaseYear] = useState(() => {
+    const ys = [...new Set(data.records.expenses.filter((r) => r.date && r.date <= today).map((r) => r.date.slice(0, 4)))].sort();
+    return ys.length > 1 ? ys[ys.length - 2] : (ys[0] || today.slice(0, 4));
+  });
+  const [compareYear, setCompareYear] = useState(() => {
+    const ys = [...new Set(data.records.expenses.filter((r) => r.date && r.date <= today).map((r) => r.date.slice(0, 4)))].sort();
+    return ys[ys.length - 1] || today.slice(0, 4);
+  });
+
+  const yearTotals = useMemo(() => {
+    const totals = { [baseYear]: 0, [compareYear]: 0 };
+    for (const r of data.records.expenses) {
+      if (!r.date || r.date > today || exclude.some((x) => lower(x) === lower(r.category))) continue;
+      const y = r.date.slice(0, 4);
+      if (y === baseYear || y === compareYear) totals[y] = (totals[y] || 0) + (Number(r.amount) || 0);
+    }
+    return totals;
+  }, [data.records.expenses, today, exclude, baseYear, compareYear]);
+
+  const categories = data.config.categories.expense
+    .filter((c) => !exclude.some((x) => lower(x) === lower(c.name)))
+    .map((c) => c.name);
+  const sum = (year, category, subcategory) => data.records.expenses.reduce((total, r) => {
+    if (!r.date || r.date > today || r.date.slice(0, 4) !== year ||
+        lower(r.category) !== lower(category) ||
+        exclude.some((x) => lower(x) === lower(r.category))) return total;
+    if (subcategory !== null && lower(r.subcategory) !== lower(subcategory)) return total;
+    return total + (Number(r.amount) || 0);
+  }, 0);
+  const totalA = yearTotals[baseYear] || 0;
+  const totalB = yearTotals[compareYear] || 0;
+  const overall = comparisonFor(totalA, totalB);
+
+  return (
+    <div className="stack">
+      <Card title="Compare expenses by year" subtitle="Compare actual recorded expenses by category and subcategory. Positive changes mean spending increased; negative changes mean spending decreased.">
+        <div className="form-grid" style={{ maxWidth: 680 }}>
+          <Field label="First year (baseline)">
+            <Select value={baseYear} onChange={setBaseYear} options={expenseYears.map((y) => ({ value: y, label: y }))} />
+          </Field>
+          <Field label="Second year (comparison)">
+            <Select value={compareYear} onChange={setCompareYear} options={expenseYears.map((y) => ({ value: y, label: y }))} />
+          </Field>
+        </div>
+        <div className="tiles" style={{ marginTop: 16 }}>
+          <Stat label={`${baseYear} total`} value={dollars(totalA)} />
+          <Stat label={`${compareYear} total`} value={dollars(totalB)} />
+          <Stat label="Overall change" value={overall.change === null ? 'New' : `${overall.change > 0 ? '+' : ''}${overall.change.toFixed(1)}%`} sub={`${overall.difference > 0 ? '+' : overall.difference < 0 ? '−' : ''}${dollars(Math.abs(overall.difference))}`} />
+        </div>
+      </Card>
+
+      <Card title="Category and subcategory comparison" subtitle={`${baseYear} → ${compareYear}. A zero baseline with spending in the comparison year is marked “New”.`} flush>
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Category / subcategory</th>
+                <th className="num">{baseYear}</th>
+                <th className="num">{compareYear}</th>
+                <th className="num">Change</th>
+              </tr>
+            </thead>
+            <tbody>
+              {categories.map((category) => {
+                const a = sum(baseYear, category, null);
+                const b = sum(compareYear, category, null);
+                const subcategories = [...new Set(data.records.expenses
+                  .filter((r) => lower(r.category) === lower(category) && String(r.subcategory ?? '').trim())
+                  .map((r) => String(r.subcategory).trim()))].sort((x, y) => x.localeCompare(y));
+                const wholeA = data.records.expenses.some((r) => r.date?.slice(0, 4) === baseYear && lower(r.category) === lower(category) && !String(r.subcategory ?? '').trim());
+                const wholeB = data.records.expenses.some((r) => r.date?.slice(0, 4) === compareYear && lower(r.category) === lower(category) && !String(r.subcategory ?? '').trim());
+                return (
+                  <React.Fragment key={category}>
+                    <tr>
+                      <td><strong>{category}</strong></td>
+                      <td className="num">{dollars(a)}</td>
+                      <td className="num">{dollars(b)}</td>
+                      <td className="num"><ChangeValue a={a} b={b} /></td>
+                    </tr>
+                    {subcategories.map((subcategory) => {
+                      const subA = sum(baseYear, category, subcategory);
+                      const subB = sum(compareYear, category, subcategory);
+                      return (
+                        <tr key={`${category}-${subcategory}`}>
+                          <td><span className="cell-sub" style={{ paddingLeft: 16 }}>↳ {subcategory}</span></td>
+                          <td className="num">{dollars(subA)}</td>
+                          <td className="num">{dollars(subB)}</td>
+                          <td className="num"><ChangeValue a={subA} b={subB} /></td>
+                        </tr>
+                      );
+                    })}
+                    {(wholeA || wholeB) && (
+                      <tr>
+                        <td colSpan={4} className="small muted">Some expenses are recorded without a subcategory; they are included in the category total.</td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td><strong>Total</strong></td>
+                <td className="num">{dollars(totalA)}</td>
+                <td className="num">{dollars(totalB)}</td>
+                <td className="num"><ChangeValue a={totalA} b={totalB} /></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </Card>
     </div>
   );
 }
@@ -385,12 +528,13 @@ export default function Metrics() {
         onChange={setTab}
         options={[
           { value: 'spending', label: 'Spending' },
+          { value: 'expenseCompare', label: 'Year comparison' },
           { value: 'income', label: 'Income & savings' },
           { value: 'investments', label: 'Investments' },
           { value: 'networth', label: 'Net worth & allocation' },
         ]}
       />
-      <div className="filter-bar">
+      {tab !== 'expenseCompare' && <div className="filter-bar">
         <Select
           small
           value={range}
@@ -410,7 +554,7 @@ export default function Metrics() {
             {exclude.length ? `Excluding ${exclude.length} categor${exclude.length > 1 ? 'ies' : 'y'}` : 'Exclude categories'}
           </button>
         )}
-      </div>
+      </div>}
       {showExclude && (tab === 'spending' || tab === 'income') && (
         <div className="chips" style={{ marginBottom: 16 }}>
           {cats.map((c) => {
@@ -429,6 +573,7 @@ export default function Metrics() {
         </div>
       )}
       {tab === 'spending' && <Spending start={start} end={end} exclude={rollupExclude} />}
+      {tab === 'expenseCompare' && <ExpenseCompare exclude={rollupExclude} />}
       {tab === 'income' && <IncomeSavings start={start} end={end} exclude={rollupExclude} />}
       {tab === 'investments' && <Investments start={start} end={end} />}
       {tab === 'networth' && <NetWorth start={start} end={end} />}
