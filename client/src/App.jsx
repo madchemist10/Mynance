@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { useData, useRoute, usePref } from './store.jsx';
+import { useData, useRoute, usePref, useToast } from './store.jsx';
 import { Modal } from './components/ui.jsx';
 import { ExpenseForm, ActivityForm, PaycheckForm, SalaryForm } from './components/forms.jsx';
 import * as Icons from './components/icons.jsx';
@@ -67,7 +67,9 @@ function currentPageId(page) {
 }
 
 export default function App() {
-  const { data, error, reload } = useData();
+  const { data, error, reload, sync, pendingCount, syncing } = useData();
+  const toast = useToast();
+  const runSync = async () => { try { const result = await sync(); toast(`Sync complete · ${result.applied} change(s) sent`, 'success'); } catch (err) { toast(`Sync failed: ${err.message}`, 'error'); } };
   const { page, params } = useRoute();
   const [form, setForm] = useState(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -118,6 +120,10 @@ export default function App() {
           <header className="topbar">
             <span className="brand-mark mobile-brand">M</span>
             <h1>{current.label}</h1>
+            <button className="btn ghost sm sync-button" onClick={runSync} disabled={syncing} title="Synchronize this device with your Mynance server">
+              <span aria-hidden="true">{syncing ? '◌' : '↕'}</span>
+              {syncing ? 'Syncing…' : `Sync${pendingCount ? ` (${pendingCount})` : ''}`}
+            </button>
             <PrivacyToggle privacyMode={privacyMode} setPrivacyMode={setPrivacyMode} />
             <button className="btn primary hide-mobile" onClick={() => openForm('expense')}>
               <Icons.IconPlus /> Expense
@@ -158,6 +164,8 @@ export default function App() {
               ))}
             </div>
             <div style={{ marginTop: 16 }}>
+              <button className="btn ghost sm" onClick={runSync} disabled={syncing} style={{ width: '100%', justifyContent: 'flex-start' }}>↕ {syncing ? 'Syncing…' : `Sync${pendingCount ? ` (${pendingCount})` : ''}`}</button>
+              <div style={{ height: 8 }} />
               <PrivacyToggle compact privacyMode={privacyMode} setPrivacyMode={setPrivacyMode} />
               <div style={{ height: 8 }} />
               <ThemeToggle />

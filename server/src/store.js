@@ -388,6 +388,39 @@ export class Store {
     });
   }
 
+  // Apply queued offline-client changes. IDs are supplied by the client so retries are idempotent.
+  async applySync(changes = []) {
+    if (!Array.isArray(changes) || changes.length > 5000) throw new HttpError(400, 'Invalid sync change set');
+    const results = [];
+    for (const change of changes) {
+      if (change.type === 'config') {
+        results.push(await this.saveConfig(change.name, change.value));
+        continue;
+      }
+      if (change.type !== 'record' || !COLLECTIONS[change.collection]) throw new HttpError(400, 'Invalid sync change');
+      const { collection, action, id, record } = change;
+      if (action === 'delete') {
+        try { await this.remove(collection, id); } catch (err) { if (err.status !== 404) throw err; }
+        results.push({ id, deleted: true });
+      } else if (action === 'upsert') {
+        const clean = await this.prepare(collection, record);
+        if (!id) throw new HttpError(400, 'Synced records require an id');
+        clean.id = id;
+        await this.lock(async () => {
+          const records = await this.readRecords(collection);
+          if (collection === 'balances') {
+            const duplicate = records.find((r) => r.id !== id && r.date === clean.date && lower(r.account) === lower(clean.account));
+            if (duplicate) throw new HttpError(409, `${clean.account} already has a balance on ${clean.date}`);
+          }
+          const next = records.filter((r) => r.id !== id);
+          await this.writeRecords(collection, [...next, clean]);
+        });
+        results.push(clean);
+      } else throw new HttpError(400, 'Unknown sync action');
+    }
+    return results;
+  }
+
   // Record many balances at once (the "update balances" screen). One row per
   // account per date: an existing row for the same date is replaced.
   upsertBalances(entries) {

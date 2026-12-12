@@ -205,3 +205,26 @@ test('export returns csv', async () => {
   assert.equal(res.status, 200);
   assert.match(await res.text(), /^date,amount,vendor/);
 });
+
+test('offline sync upserts by client ID, is retry-safe, and propagates deletes', async () => {
+  const record = {
+    id: 'iphone-sync-test',
+    date: '2026-12-11',
+    amount: 18.25,
+    vendor: 'Offline test',
+    payment_method: 'Cash',
+    category: 'Groceries',
+    subcategory: 'Groceries',
+    notes: 'created offline',
+  };
+  const change = { type: 'record', collection: 'expenses', action: 'upsert', id: record.id, record };
+  let response = await api('POST', '/sync', { changes: [change] });
+  assert.equal(response.status, 200);
+  assert.equal(response.data.applied, 1);
+  response = await api('POST', '/sync', { changes: [change] });
+  assert.equal(response.status, 200);
+  assert.equal(response.data.records.expenses.filter((r) => r.id === record.id).length, 1);
+  response = await api('POST', '/sync', { changes: [{ type: 'record', collection: 'expenses', action: 'delete', id: record.id }] });
+  assert.equal(response.status, 200);
+  assert.equal(response.data.records.expenses.some((r) => r.id === record.id), false);
+});

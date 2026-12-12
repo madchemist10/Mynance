@@ -19,6 +19,9 @@ services:
       BACKUP_RETENTION: "30"
       # Optional: store backups somewhere else (mount another volume and point here).
       # BACKUP_DIR: "/backups"
+      # Set to the exact GitHub Pages origin, e.g. https://YOUR-USER.github.io
+      # Multiple origins are comma-separated. Never use * when credentials/security matter.
+      CORS_ORIGINS: "https://YOUR-USER.github.io"
       # Optional: require a password (HTTP basic auth). Username defaults to "mynance".
       # MYNANCE_USERNAME: "mynance"
       # MYNANCE_PASSWORD: "change-me"

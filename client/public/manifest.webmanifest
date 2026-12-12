@@ -1,9 +1,18 @@
 {
   "name": "Mynance",
   "short_name": "Mynance",
-  "start_url": "/",
+  "description": "Private personal finance tracker",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#f4f4f1",
-  "theme_color": "#2a78d6",
-  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "background_color": "#f6f7f4",
+  "theme_color": "#172b25",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
 }

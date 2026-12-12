@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const shared = fileURLToPath(new URL('../shared', import.meta.url));
 
-export default defineConfig({
+export default defineConfig({\n  base: process.env.VITE_BASE_PATH || '/',
   plugins: [react()],
   resolve: {
     alias: { '@shared': shared },

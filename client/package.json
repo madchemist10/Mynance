@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:pages": "VITE_BASE_PATH=/${GITHUB_REPOSITORY#*/}/ VITE_API_BASE_URL=$VITE_API_BASE_URL vite build"
   },
   "dependencies": {
     "react": "^19.3.1",

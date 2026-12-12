@@ -1403,3 +1403,14 @@ table.table {
   height: 22px;
   color: var(--accent-ink);
 }
+
+/* iPhone safe areas and GitHub Pages PWA support */
+.app { min-height: 100vh; min-height: 100dvh; }
+.topbar { padding-top: max(12px, env(safe-area-inset-top)); }
+.bottom-nav { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+.fab { bottom: calc(78px + env(safe-area-inset-bottom)); }
+.sync-button { white-space: nowrap; }
+@media (max-width: 700px) {
+  .sync-button { padding-inline: 9px; }
+  .topbar { gap: 8px; }
+}

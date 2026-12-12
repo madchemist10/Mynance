@@ -113,6 +113,58 @@ If Docker Hub rate-limits your builds, pull Node from a mirror instead:
 
 ---
 
+## iPhone / GitHub Pages client and two-way sync
+
+The client can be published as a static Progressive Web App (PWA) on GitHub Pages. The Docker
+container remains the API and authoritative data store; GitHub Pages never receives your
+financial records. The iPhone keeps a local browser cache and queues changes made while the
+server is unreachable. Use **Sync** to upload queued changes and then download the latest
+server dataset.
+
+### Deploy the client
+
+1. Push this repository to GitHub and enable **Settings → Pages → GitHub Actions**.
+2. Add a repository Actions variable named `MYNANCE_API_URL` containing the public HTTPS
+   base URL of your Docker server, for example `https://finance.example.com`. Do not use
+   `http://` from an iPhone page served over HTTPS; iOS browsers block mixed-content API calls.
+3. Add the workflow `.github/workflows/pages.yml` (included in this project) and push to the
+   default branch. It builds the Vite client with the repository's Pages path and deploys
+   `client/dist`.
+
+### Configure the Docker API
+
+Set `CORS_ORIGINS` in `docker-compose.yml` to the exact Pages origin, for example
+`https://YOUR-USER.github.io` (not the repository subpath), then rebuild:
+
+```bash
+docker compose up -d --build
+```
+
+If the server is reachable from the public internet, put it behind HTTPS and use a strong
+`MYNANCE_PASSWORD`. The iPhone client asks for the Basic Auth username/password when first
+connecting to a protected server and stores the encoded credential in that browser's local
+storage. Do not expose the API directly over plain HTTP.
+
+### Install on iPhone
+
+Open the GitHub Pages URL in Safari, tap **Share → Add to Home Screen**, and launch Mynance
+from its Home Screen icon. The app shell and previously loaded assets are cached for offline
+launch. Previously synchronized data remains available locally; new entries can be queued
+offline and sent later with **Sync**. Keep the app open until a sync completes.
+
+### Sync behavior and conflict handling
+
+- Sync is explicit and bidirectional: queued iPhone changes are applied to Docker first, then
+  the server's complete dataset is returned to the iPhone.
+- Record IDs are preserved, so retrying an upload is idempotent. Deletions are queued too.
+- If both devices edit the same record before syncing, the last change uploaded wins. Sync
+  config changes replace that config section on the server; avoid editing the same settings
+  section independently on both devices before syncing.
+- Local data is cached per browser/device. Clearing Safari website data removes that device's
+  unsynchronized queue and local cache, so sync before clearing browser data.
+- GitHub Pages is only a static client host. It is not a replacement for the Docker API and
+  does not store the financial database.
+
 ## Your data
 
 ```

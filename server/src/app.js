@@ -33,6 +33,18 @@ function collectionOr404(name) {
 export function createApp({ store, backups, staticDir, auth } = {}) {
   const app = express();
   app.disable('x-powered-by');
+  const allowedOrigins = String(process.env.CORS_ORIGINS || '').split(',').map((x) => x.trim()).filter(Boolean);
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && (allowedOrigins.includes('*') || allowedOrigins.includes(origin))) {
+      res.set('Access-Control-Allow-Origin', allowedOrigins.includes('*') ? '*' : origin);
+      res.set('Vary', 'Origin');
+      res.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    }
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
+    next();
+  });
   if (auth?.username && auth?.password) app.use(basicAuth(auth.username, auth.password));
 
   const api = express.Router();
@@ -54,6 +66,12 @@ export function createApp({ store, backups, staticDir, auth } = {}) {
   api.use(express.json({ limit: '10mb' }));
 
   api.get('/health', (req, res) => res.json({ ok: true, version: VERSION }));
+
+  api.post('/sync', async (req, res) => {
+    const applied = await store.applySync(req.body?.changes || []);
+    const data = await store.getAll();
+    res.json({ applied: applied.length, ...data });
+  });
 
   api.get('/data', async (req, res) => {
     const data = await store.getAll();
