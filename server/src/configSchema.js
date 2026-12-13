@@ -118,6 +118,23 @@ export function validateBudgets(value) {
       seen.add(k);
     }
     out[year] = { items };
+    if (Array.isArray(budget?.investmentItems)) {
+      const supported = new Set(['brokerage', 'roth_ira', '401k', 'roth_401k']);
+      const investmentItems = budget.investmentItems.map((it) => ({
+        accountType: str(it?.accountType),
+        annual: Math.round(num(it?.annual) * 100) / 100,
+      })).filter((it) => {
+        if (!supported.has(it.accountType)) errors.push(`Budget ${year}: unsupported investment account type "${it.accountType}"`);
+        if (it.annual < 0) errors.push(`Budget ${year}: investment amounts cannot be negative`);
+        return supported.has(it.accountType) && it.annual >= 0;
+      });
+      const seenInvestmentTypes = new Set();
+      for (const it of investmentItems) {
+        if (seenInvestmentTypes.has(it.accountType)) errors.push(`Budget ${year}: investment account type "${it.accountType}" is listed twice`);
+        seenInvestmentTypes.add(it.accountType);
+      }
+      out[year].investmentItems = investmentItems;
+    }
     if (budget?.notes) out[year].notes = str(budget.notes);
   }
   return { value: out, errors };

@@ -8,6 +8,7 @@ import { dollars, money, pct } from '../lib/format.js';
 import { MONTH_NAMES, formatDate } from '../lib/dates.js';
 import { expenseCategoryOptions, subcategoryOptions } from '../lib/options.js';
 import { estimatedAnnualNetIncome } from '../lib/projections.js';
+import { paycheckTotals } from '../lib/spending.js';
 
 const lower = (s) => String(s ?? '').toLowerCase();
 const ALL = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -17,7 +18,9 @@ function useBudget(year) {
   const budgets = data.config.budgets;
   const items = budgets[year]?.items || [];
   const save = (nextItems) => saveConfig('budgets', { ...budgets, [year]: { ...(budgets[year] || {}), items: nextItems } });
-  return { items, exists: !!budgets[year], save, budgets };
+  const investmentItems = budgets[year]?.investmentItems || [];
+  const saveInvestments = (nextItems) => saveConfig('budgets', { ...budgets, [year]: { ...(budgets[year] || {}), investmentItems: nextItems } });
+  return { items, exists: !!budgets[year], save, budgets, investmentItems, saveInvestments };
 }
 
 function LineForm({ year, initial, index, onDone }) {
@@ -415,6 +418,78 @@ function Plan({ year, setTab }) {
   );
 }
 
+const INVESTMENT_ACCOUNT_TYPES = [
+  { value: 'brokerage', label: 'Brokerage' },
+  { value: 'roth_ira', label: 'Roth IRA' },
+  { value: '401k', label: '401(k)' },
+  { value: 'roth_401k', label: 'Roth 401(k)' },
+];
+
+function InvestmentPlanForm({ items, onSave }) {
+  const [draft, setDraft] = useState(() => Object.fromEntries(INVESTMENT_ACCOUNT_TYPES.map((t) => [t.value, String(items.find((x) => x.accountType === t.value)?.annual ?? '')])));
+  const [saving, setSaving] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await onSave(INVESTMENT_ACCOUNT_TYPES.map((t) => ({ accountType: t.value, annual: Math.max(0, Number(draft[t.value]) || 0) })).filter((x) => x.annual > 0));
+    } finally { setSaving(false); }
+  };
+  return <form className="form" onSubmit={submit}>
+    <div className="form-grid">
+      {INVESTMENT_ACCOUNT_TYPES.map((t) => <Field key={t.value} label={`${t.label} annual contribution plan`}>
+        <MoneyInput value={draft[t.value]} onChange={(v) => setDraft((d) => ({ ...d, [t.value]: v }))} />
+      </Field>)}
+    </div>
+    <div className="form-actions"><button className="btn primary" type="submit" disabled={saving}>Save investment plan</button></div>
+  </form>;
+}
+
+function Allocation({ year }) {
+  const { data, today } = useData();
+  const { items, investmentItems, saveInvestments } = useBudget(year);
+  const [editing, setEditing] = useState(false);
+  const [editingExpense, setEditingExpense] = useState(null);
+  const yearStart = `${year}-01-01`, yearEnd = `${year}-12-31`;
+  const actualEnd = year === today.slice(0, 4) ? today : yearEnd;
+  const expensePlan = budgetTotals(items).total;
+  const investmentPlan = investmentItems.reduce((sum, item) => sum + (Number(item.annual) || 0), 0);
+  const netIncome = useMemo(() => {
+    if (year === today.slice(0, 4)) return estimatedAnnualNetIncome({ paychecks: data.records.paychecks, salary: data.records.salary, today }).total;
+    return data.records.paychecks.filter((p) => p.date >= yearStart && p.date <= actualEnd).reduce((sum, p) => sum + Math.max(0, paycheckTotals(p).net - paycheckTotals(p).reimbursements), 0);
+  }, [year, today, data.records.paychecks, data.records.salary, yearStart, yearEnd]);
+  const actualExpenses = data.records.expenses.filter((e) => e.date >= yearStart && e.date <= actualEnd).reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+  const accountByName = new Map(data.config.accounts.map((a) => [a.name, a]));
+  const contributions = data.records.activity.filter((a) => a.date >= yearStart && a.date <= actualEnd && /^(contribution|contributions)$/i.test(String(a.category || '').trim()) && (Number(a.amount) || 0) > 0 && INVESTMENT_ACCOUNT_TYPES.some((t) => t.value === accountByName.get(a.account)?.type));
+  const actualInvestments = contributions.reduce((sum, a) => sum + Number(a.amount || 0), 0);
+  const contributionByType = Object.fromEntries(INVESTMENT_ACCOUNT_TYPES.map((t) => [t.value, contributions.filter((a) => accountByName.get(a.account)?.type === t.value).reduce((sum, a) => sum + Number(a.amount || 0), 0)]));
+  const actualNet = data.records.paychecks.filter((p) => p.date >= yearStart && p.date <= actualEnd).reduce((sum, p) => sum + Math.max(0, paycheckTotals(p).net - paycheckTotals(p).reimbursements), 0);
+  const plannedLeft = netIncome - expensePlan - investmentPlan;
+  const actualLeft = actualNet - actualExpenses - actualInvestments;
+  const savePlan = async (next) => { await saveInvestments(next); setEditing(false); };
+  return <div className="stack">
+    <Card title="Income allocation" subtitle="Compare take-home income with the expense plan and investment contribution plan. Investment contributions are tracked separately from expense budgets.">
+      <div className="tiles">
+        <Stat label="Net income plan / estimate" value={dollars(netIncome)} sub={year === today.slice(0, 4) ? 'Full-year estimate from paychecks and salary' : 'Recorded paycheck net income'} />
+        <Stat label="Expense plan" value={dollars(expensePlan)} sub="Existing expense budget lines" />
+        <Stat label="Investment plan" value={dollars(investmentPlan)} sub="Planned annual contributions" />
+        <Stat label="Planned remaining" value={dollars(plannedLeft)} sub="Net income − expenses − investments" />
+      </div>
+    </Card>
+    <Card title="Expense plan" subtitle="Manage planned expenses here. Contributions are not included." actions={<button className="btn primary sm" onClick={() => setEditingExpense({})}><IconPlus /> Add expense line</button>}>
+      {!items.length ? <Empty title="No expense plan lines">Add your first expense line.</Empty> : <div className="table-wrap"><table className="table"><thead><tr><th>Expense category</th><th>Type</th><th className="num">Per year</th><th className="num">Per month</th></tr></thead><tbody>{items.map((it, i) => <tr key={`${it.category}-${it.subcategory || ''}-${i}`} className="clickable" onClick={() => setEditingExpense({ item: it, index: i })}><td><div className="cell-main">{it.category}</div>{it.subcategory && <div className="cell-sub">{it.subcategory}</div>}</td><td>{it.kind || 'variable'}</td><td className="num">{dollars(it.annual)}</td><td className="num">{dollars((Number(it.annual) || 0) / 12)}</td></tr>)}</tbody><tfoot><tr><td colSpan={2}>Total expense plan</td><td className="num">{dollars(expensePlan)}</td><td className="num">{dollars(expensePlan / 12)}</td></tr></tfoot></table></div>}
+    </Card>
+    <Card title="Investment contribution plan" subtitle="Set annual targets by account type. Actuals come from Account Activity entries categorized exactly as Contribution or Contributions." actions={<button className="btn primary sm" onClick={() => setEditing((v) => !v)}>{editing ? 'Close editor' : 'Edit plan'}</button>}>
+      {editing ? <InvestmentPlanForm items={investmentItems} onSave={savePlan} /> : <div className="table-wrap"><table className="table"><thead><tr><th>Account type</th><th className="num">Planned / year</th><th className="num">Actual contributions</th><th className="num">Remaining</th></tr></thead><tbody>{INVESTMENT_ACCOUNT_TYPES.map((t) => { const planned = Number(investmentItems.find((x) => x.accountType === t.value)?.annual || 0); const actual = contributionByType[t.value] || 0; return <tr key={t.value}><td className="cell-main">{t.label}</td><td className="num">{dollars(planned)}</td><td className="num">{dollars(actual)}</td><td className="num">{dollars(planned - actual)}</td></tr>; })}</tbody><tfoot><tr><td>Total</td><td className="num">{dollars(investmentPlan)}</td><td className="num">{dollars(actualInvestments)}</td><td className="num">{dollars(investmentPlan - actualInvestments)}</td></tr></tfoot></table></div>}
+    </Card>
+    <Card title="Actual cash-flow comparison" subtitle="Recorded paycheck net income less recorded expenses and qualifying investment contributions.">
+      <div className="tiles"><Stat label="Recorded net income" value={dollars(actualNet)} /><Stat label="Actual expenses" value={dollars(actualExpenses)} /><Stat label="Actual contributions" value={dollars(actualInvestments)} /><Stat label="Actual remaining" value={dollars(actualLeft)} sub="Net income − expenses − contributions" /></div>
+      {contributions.length === 0 && <p className="small muted">No qualifying investment contributions recorded for {year}.</p>}
+    </Card>
+    {editingExpense && <Modal title={editingExpense.item ? 'Edit expense budget line' : 'Add expense budget line'} onClose={() => setEditingExpense(null)}><LineForm year={year} initial={editingExpense.item} index={editingExpense.index} onDone={() => setEditingExpense(null)} /></Modal>}
+  </div>;
+}
+
 function comparisonFor(a, b) {
   const difference = b - a;
   const change = a === 0 ? (b === 0 ? 0 : null) : (difference / a) * 100;
@@ -792,11 +867,13 @@ export default function Budget() {
         options={[
           { value: 'track', label: 'Budget vs actual' },
           { value: 'plan', label: 'Plan' },
+          { value: 'allocation', label: 'Income & investments' },
           { value: 'compare', label: 'Compare budgets' },
           { value: 'next', label: `Project ${Number(year) + 1}` },
         ]}
       />
       {activeTab === 'plan' && <Plan year={year} setTab={setTab} />}
+      {activeTab === 'allocation' && <Allocation year={year} />}
       {activeTab === 'track' && <Track year={year} />}
       {activeTab === 'compare' && <BudgetCompare year={year} />}
       {activeTab === 'next' && <NextYear year={year} />}
