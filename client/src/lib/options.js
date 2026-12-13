@@ -40,14 +40,14 @@ export function activityCategoryOptions(config, keep) {
 }
 
 // Accounts grouped by type group, for selects.
-export function accountOptions(config, { keep, filter } = {}) {
+export function accountOptions(config, { keep, filter, includeArchived = false } = {}) {
   const groups = new Map();
   for (const a of config.accounts) {
-    if (a.archived && lower(a.name) !== lower(keep)) continue;
+    if (a.archived && !includeArchived && lower(a.name) !== lower(keep)) continue;
     if (filter && !filter(a)) continue;
     const g = ACCOUNT_GROUPS[accountTypeInfo(a.type).group] || 'Other';
     if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push({ value: a.name, label: a.name });
+    groups.get(g).push({ value: a.name, label: a.archived ? `${a.name} (archived)` : a.name });
   }
   return [...groups.entries()].map(([group, options]) => ({ group, options }));
 }
