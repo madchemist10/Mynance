@@ -21,9 +21,12 @@ and back them up by copying the folder.
 - **Income**: paychecks with gross, bonus, federal/state/FICA taxes, 401(k)/Roth/HSA, medical,
   dental, vision and net. Each new paycheck is pre-filled from the previous one. Salary history
   shows raise percentages.
-- **Budget**: an annual plan of fixed and variable lines (fixed lines can fall in specific
+- **Budget**: an annual plan of fixed and variable expense lines (fixed lines can fall in specific
   months), a month-by-month breakdown, budget vs actual with burn-down and pace, and a
   next-year projection from one year of history with a % adjustment (global or per category).
+  The **Income & investments** tab combines the expense plan with a separate annual investment
+  contribution plan by account type, then compares net income with expenses plus contributions.
+  Account Activity contributions are tracked separately and never enter normal expense budget rollups.
 - **Metrics**: expenses by month/year broken down by category, account, subcategory or vendor;
   income vs expenses; percent of income saved; contributions vs value; monthly % gain;
   annualized return; retirement and investment shares; net worth over time; allocation pies.
