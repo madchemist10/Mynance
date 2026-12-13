@@ -16,6 +16,7 @@ export default function Activity() {
   const openForm = useForms();
   const [period, setPeriod] = usePref('activity.period', 'ytd');
   const [account, setAccount] = useState('');
+  const [showArchivedAccounts, setShowArchivedAccounts] = usePref('activity.showArchivedAccounts', false);
   const [category, setCategory] = useState('');
   const [showPending, setShowPending] = useState(false);
   const [start, end] = periodRange(period, today);
@@ -86,9 +87,17 @@ export default function Activity() {
       </p>
       <div className="filter-bar">
         <Select small value={period} onChange={setPeriod} options={periodOptions(data.records.activity)} aria-label="Period" style={{ width: 'auto' }} />
-        <Select small value={account} onChange={setAccount} options={accountOptions(data.config, { keep: account })} placeholder="All accounts" aria-label="Account" style={{ width: 'auto' }} />
+        <Select small value={account} onChange={setAccount} options={accountOptions(data.config, { keep: account, includeArchived: showArchivedAccounts })} placeholder="All accounts" aria-label="Account" style={{ width: 'auto' }} />
         <Select small value={category} onChange={setCategory} options={activityCategoryOptions(data.config, category)} placeholder="All categories" aria-label="Category" style={{ width: 'auto' }} />
         <span className="spacer" />
+        <button
+          className={`btn sm ${showArchivedAccounts ? 'primary' : 'ghost'}`}
+          onClick={() => setShowArchivedAccounts((v) => !v)}
+          aria-pressed={showArchivedAccounts}
+          title="Include archived accounts in the account filter"
+        >
+          {showArchivedAccounts ? 'Hide archived accounts' : 'Show archived accounts'}
+        </button>
         <button
           className={`btn sm ${showPending ? 'primary' : 'ghost'}`}
           onClick={() => setShowPending((v) => !v)}

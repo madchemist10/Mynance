@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { paymentMethodOptions, subcategoryOptions } from './options.js';
+import { paymentMethodOptions, subcategoryOptions, accountOptions } from './options.js';
 
 const config = {
   accounts: [
@@ -27,5 +27,21 @@ describe('expense filter options', () => {
       { value: 'Hotel', label: 'Hotel' },
     ]);
     expect(subcategoryOptions(config, '')).toEqual([]);
+  });
+});
+
+
+describe('account activity account options', () => {
+  it('hides archived accounts by default and can include them with an archived label', () => {
+    const active = accountOptions(config).flatMap((group) => group.options);
+    expect(active.map((option) => option.value)).not.toContain('Archived Card');
+
+    const all = accountOptions(config, { includeArchived: true }).flatMap((group) => group.options);
+    expect(all).toContainEqual({ value: 'Archived Card', label: 'Archived Card (archived)' });
+  });
+
+  it('keeps the currently selected archived account available when the toggle is off', () => {
+    const options = accountOptions(config, { keep: 'Archived Card' }).flatMap((group) => group.options);
+    expect(options).toContainEqual({ value: 'Archived Card', label: 'Archived Card (archived)' });
   });
 });

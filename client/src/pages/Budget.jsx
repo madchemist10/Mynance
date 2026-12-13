@@ -460,7 +460,7 @@ function Allocation({ year }) {
   }, [year, today, data.records.paychecks, data.records.salary, yearStart, yearEnd]);
   const actualExpenses = data.records.expenses.filter((e) => e.date >= yearStart && e.date <= actualEnd).reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
   const accountByName = new Map(data.config.accounts.map((a) => [a.name, a]));
-  const contributions = data.records.activity.filter((a) => a.date >= yearStart && a.date <= actualEnd && /^(contribution|contributions)$/i.test(String(a.category || '').trim()) && (Number(a.amount) || 0) > 0 && INVESTMENT_ACCOUNT_TYPES.some((t) => t.value === accountByName.get(a.account)?.type));
+  const contributions = data.records.activity.filter((a) => a.date >= yearStart && a.date <= actualEnd && /^(contribution|contributions)$/i.test(String(a.category || '').trim()) && (Number(a.amount) !== 0) && INVESTMENT_ACCOUNT_TYPES.some((t) => t.value === accountByName.get(a.account)?.type));
   const actualInvestments = contributions.reduce((sum, a) => sum + Number(a.amount || 0), 0);
   const contributionByType = Object.fromEntries(INVESTMENT_ACCOUNT_TYPES.map((t) => [t.value, contributions.filter((a) => accountByName.get(a.account)?.type === t.value).reduce((sum, a) => sum + Number(a.amount || 0), 0)]));
   const actualNet = data.records.paychecks.filter((p) => p.date >= yearStart && p.date <= actualEnd).reduce((sum, p) => sum + Math.max(0, paycheckTotals(p).net - paycheckTotals(p).reimbursements), 0);
