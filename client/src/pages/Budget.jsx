@@ -425,6 +425,9 @@ const INVESTMENT_ACCOUNT_TYPES = [
   { value: 'roth_401k', label: 'Roth 401(k)' },
 ];
 
+// These contributions are already deducted before paycheck net income is calculated.
+const AFTER_TAX_INVESTMENT_ACCOUNT_TYPES = new Set(['brokerage', 'roth_ira']);
+
 function InvestmentPlanForm({ items, onSave }) {
   const [draft, setDraft] = useState(() => Object.fromEntries(INVESTMENT_ACCOUNT_TYPES.map((t) => [t.value, String(items.find((x) => x.accountType === t.value)?.annual ?? '')])));
   const [saving, setSaving] = useState(false);
@@ -454,6 +457,7 @@ function Allocation({ year }) {
   const actualEnd = year === today.slice(0, 4) ? today : yearEnd;
   const expensePlan = budgetTotals(items).total;
   const investmentPlan = investmentItems.reduce((sum, item) => sum + (Number(item.annual) || 0), 0);
+  const afterTaxInvestmentPlan = investmentItems.filter((item) => AFTER_TAX_INVESTMENT_ACCOUNT_TYPES.has(item.accountType)).reduce((sum, item) => sum + (Number(item.annual) || 0), 0);
   const netIncome = useMemo(() => {
     if (year === today.slice(0, 4)) return estimatedAnnualNetIncome({ paychecks: data.records.paychecks, salary: data.records.salary, today }).total;
     return data.records.paychecks.filter((p) => p.date >= yearStart && p.date <= actualEnd).reduce((sum, p) => sum + Math.max(0, paycheckTotals(p).net - paycheckTotals(p).reimbursements), 0);
@@ -462,18 +466,21 @@ function Allocation({ year }) {
   const accountByName = new Map(data.config.accounts.map((a) => [a.name, a]));
   const contributions = data.records.activity.filter((a) => a.date >= yearStart && a.date <= actualEnd && /^(contribution|contributions)$/i.test(String(a.category || '').trim()) && (Number(a.amount) !== 0) && INVESTMENT_ACCOUNT_TYPES.some((t) => t.value === accountByName.get(a.account)?.type));
   const actualInvestments = contributions.reduce((sum, a) => sum + Number(a.amount || 0), 0);
+  const actualAfterTaxInvestments = contributions.filter((a) => AFTER_TAX_INVESTMENT_ACCOUNT_TYPES.has(accountByName.get(a.account)?.type)).reduce((sum, a) => sum + Number(a.amount || 0), 0);
   const contributionByType = Object.fromEntries(INVESTMENT_ACCOUNT_TYPES.map((t) => [t.value, contributions.filter((a) => accountByName.get(a.account)?.type === t.value).reduce((sum, a) => sum + Number(a.amount || 0), 0)]));
   const actualNet = data.records.paychecks.filter((p) => p.date >= yearStart && p.date <= actualEnd).reduce((sum, p) => sum + Math.max(0, paycheckTotals(p).net - paycheckTotals(p).reimbursements), 0);
-  const plannedLeft = netIncome - expensePlan - investmentPlan;
-  const actualLeft = actualNet - actualExpenses - actualInvestments;
+  // 401(k) and Roth 401(k) payroll deductions are already reflected in net income.
+  // Only subtract after-tax investment contributions from take-home cash flow.
+  const plannedLeft = netIncome - expensePlan - afterTaxInvestmentPlan;
+  const actualLeft = actualNet - actualExpenses - actualAfterTaxInvestments;
   const savePlan = async (next) => { await saveInvestments(next); setEditing(false); };
   return <div className="stack">
-    <Card title="Income allocation" subtitle="Compare take-home income with the expense plan and investment contribution plan. Investment contributions are tracked separately from expense budgets.">
+    <Card title="Income allocation" subtitle="401(k) and Roth 401(k) contributions are tracked in the investment plan but are not deducted again because paycheck net income already accounts for them.">
       <div className="tiles">
         <Stat label="Net income plan / estimate" value={dollars(netIncome)} sub={year === today.slice(0, 4) ? 'Full-year estimate from paychecks and salary' : 'Recorded paycheck net income'} />
         <Stat label="Expense plan" value={dollars(expensePlan)} sub="Existing expense budget lines" />
         <Stat label="Investment plan" value={dollars(investmentPlan)} sub="Planned annual contributions" />
-        <Stat label="Planned remaining" value={dollars(plannedLeft)} sub="Net income − expenses − investments" />
+        <Stat label="Planned remaining" value={dollars(plannedLeft)} sub="Net income − expenses − after-tax investments" />
       </div>
     </Card>
     <Card title="Expense plan" subtitle="Manage planned expenses here. Contributions are not included." actions={<button className="btn primary sm" onClick={() => setEditingExpense({})}><IconPlus /> Add expense line</button>}>
@@ -482,8 +489,8 @@ function Allocation({ year }) {
     <Card title="Investment contribution plan" subtitle="Set annual targets by account type. Actuals come from Account Activity entries categorized exactly as Contribution or Contributions." actions={<button className="btn primary sm" onClick={() => setEditing((v) => !v)}>{editing ? 'Close editor' : 'Edit plan'}</button>}>
       {editing ? <InvestmentPlanForm items={investmentItems} onSave={savePlan} /> : <div className="table-wrap"><table className="table"><thead><tr><th>Account type</th><th className="num">Planned / year</th><th className="num">Actual contributions</th><th className="num">Remaining</th></tr></thead><tbody>{INVESTMENT_ACCOUNT_TYPES.map((t) => { const planned = Number(investmentItems.find((x) => x.accountType === t.value)?.annual || 0); const actual = contributionByType[t.value] || 0; return <tr key={t.value}><td className="cell-main">{t.label}</td><td className="num">{dollars(planned)}</td><td className="num">{dollars(actual)}</td><td className="num">{dollars(planned - actual)}</td></tr>; })}</tbody><tfoot><tr><td>Total</td><td className="num">{dollars(investmentPlan)}</td><td className="num">{dollars(actualInvestments)}</td><td className="num">{dollars(investmentPlan - actualInvestments)}</td></tr></tfoot></table></div>}
     </Card>
-    <Card title="Actual cash-flow comparison" subtitle="Recorded paycheck net income less recorded expenses and qualifying investment contributions.">
-      <div className="tiles"><Stat label="Recorded net income" value={dollars(actualNet)} /><Stat label="Actual expenses" value={dollars(actualExpenses)} /><Stat label="Actual contributions" value={dollars(actualInvestments)} /><Stat label="Actual remaining" value={dollars(actualLeft)} sub="Net income − expenses − contributions" /></div>
+    <Card title="Actual cash-flow comparison" subtitle="Recorded paycheck net income less recorded expenses and after-tax investment contributions. 401(k) and Roth 401(k) contributions are already reflected in paycheck net income.">
+      <div className="tiles"><Stat label="Recorded net income" value={dollars(actualNet)} /><Stat label="Actual expenses" value={dollars(actualExpenses)} /><Stat label="Actual contributions" value={dollars(actualInvestments)} sub="All investment types, including payroll contributions" /><Stat label="Actual remaining" value={dollars(actualLeft)} sub="Net income − expenses − after-tax investments" /></div>
       {contributions.length === 0 && <p className="small muted">No qualifying investment contributions recorded for {year}.</p>}
     </Card>
     {editingExpense && <Modal title={editingExpense.item ? 'Edit expense budget line' : 'Add expense budget line'} onClose={() => setEditingExpense(null)}><LineForm year={year} initial={editingExpense.item} index={editingExpense.index} onDone={() => setEditingExpense(null)} /></Modal>}
