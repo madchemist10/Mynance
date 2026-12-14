@@ -119,7 +119,8 @@ export class Backups {
       if (dir === 'config' && CONFIG_BY_FILE[file]) {
         try {
           const parsed = JSON.parse(text);
-          const { errors: errs } = VALIDATORS[CONFIG_BY_FILE[file]](parsed, []);
+          const configName = CONFIG_BY_FILE[file];
+          const { errors: errs } = VALIDATORS[configName](parsed, configName === 'automaticTransfers' ? undefined : []);
           if (errs?.length && CONFIG_BY_FILE[file] !== 'paymentMethods') errors.push(`${file}: ${errs[0]}`);
         } catch (err) {
           errors.push(`${file}: ${err.message}`);

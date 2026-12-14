@@ -7,6 +7,7 @@ export const CONFIG_FILES = {
   paymentMethods: 'payment-methods.json',
   budgets: 'budgets.json',
   settings: 'settings.json',
+  automaticTransfers: 'automatic-transfers.json',
 };
 
 export const CONFIG_NAMES = Object.keys(CONFIG_FILES);
@@ -167,10 +168,43 @@ export function validateSettings(value) {
   return { value: mergeSettings(value), errors: [] };
 }
 
+export function validateAutomaticTransfers(value, accounts) {
+  const errors = [];
+  if (!Array.isArray(value)) return { errors: ['automatic transfers must be a list'] };
+  const active = accounts === undefined ? null : new Set(accounts.filter((a) => !a.archived).map((a) => lower(a.name)));
+  const out = value.map((t, i) => {
+    const item = {
+      id: str(t?.id) || `transfer-${i + 1}`,
+      name: str(t?.name) || 'Automatic transfer',
+      from: str(t?.from),
+      to: str(t?.to),
+      amount: Math.round(num(t?.amount) * 100) / 100,
+      day: Math.min(28, Math.max(1, Math.round(num(t?.day, 1)))),
+      startMonth: /^\d{4}-\d{2}$/.test(str(t?.startMonth)) ? str(t.startMonth) : '',
+      endMonth: /^\d{4}-\d{2}$/.test(str(t?.endMonth)) ? str(t.endMonth) : '',
+      active: t?.active !== false,
+    };
+    if (!item.from || (active && !active.has(lower(item.from)))) errors.push(`Transfer "${item.name}": source must be an active account`);
+    if (!item.to || (active && !active.has(lower(item.to)))) errors.push(`Transfer "${item.name}": destination must be an active account`);
+    if (lower(item.from) === lower(item.to)) errors.push(`Transfer "${item.name}": source and destination must differ`);
+    if (!(item.amount > 0)) errors.push(`Transfer "${item.name}": amount must be greater than zero`);
+    if (!item.startMonth || Number(item.startMonth.slice(5, 7)) < 1 || Number(item.startMonth.slice(5, 7)) > 12) errors.push(`Transfer "${item.name}": start month must be YYYY-MM`);
+    if (item.endMonth && (!/^\d{4}-(0[1-9]|1[0-2])$/.test(item.endMonth) || item.endMonth < item.startMonth)) errors.push(`Transfer "${item.name}": end month must not precede start month`);
+    return item;
+  });
+  const ids = new Set();
+  for (const item of out) {
+    if (ids.has(item.id)) errors.push(`Automatic transfer id \"${item.id}\" is duplicated`);
+    ids.add(item.id);
+  }
+  return { value: out, errors };
+}
+
 export const VALIDATORS = {
   accounts: validateAccounts,
   categories: validateCategories,
   paymentMethods: validatePaymentMethods,
   budgets: validateBudgets,
   settings: validateSettings,
+  automaticTransfers: validateAutomaticTransfers,
 };

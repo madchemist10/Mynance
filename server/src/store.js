@@ -145,6 +145,7 @@ export class Store {
       paymentMethods: DEFAULT_PAYMENT_METHODS,
       budgets: {},
       settings: DEFAULT_SETTINGS,
+      automaticTransfers: [],
     };
     for (const name of CONFIG_NAMES) {
       if (!(await exists(this.configPath(name)))) {
@@ -221,7 +222,7 @@ export class Store {
   }
 
   async validateConfig(name, value) {
-    const accounts = name === 'paymentMethods' ? await this.readConfig('accounts') : undefined;
+    const accounts = ['paymentMethods', 'automaticTransfers'].includes(name) ? await this.readConfig('accounts') : undefined;
     const { value: clean, errors } = VALIDATORS[name](value, accounts);
     if (name === 'accounts' && !errors.length) {
       const pms = await this.readConfig('paymentMethods');
@@ -239,6 +240,14 @@ export class Store {
       if (!CONFIG_NAMES.includes(name)) throw new HttpError(404, `Unknown config "${name}"`);
       const clean = await this.validateConfig(name, value);
       await this.writeConfig(name, clean);
+      if (name === 'accounts') {
+        const activeNames = new Set(clean.filter((a) => !a.archived).map((a) => lower(a.name)));
+        const transfers = await this.readConfig('automaticTransfers');
+        const nextTransfers = transfers.map((t) =>
+          activeNames.has(lower(t.from)) && activeNames.has(lower(t.to)) ? t : { ...t, active: false },
+        );
+        if (JSON.stringify(nextTransfers) !== JSON.stringify(transfers)) await this.writeConfig('automaticTransfers', nextTransfers);
+      }
       return name === 'settings' ? mergeSettings(clean) : clean;
     });
   }
@@ -438,6 +447,12 @@ export class Store {
           throw new HttpError(409, `"${to}" is already in use`);
         }
         configChanges.push(['accounts', accounts.map((a) => (a === acc ? { ...a, name: to } : a))]);
+        const automaticTransfers = await this.readConfig('automaticTransfers');
+        configChanges.push(['automaticTransfers', automaticTransfers.map((t) => ({
+          ...t,
+          from: same(t.from, from) ? to : t.from,
+          to: same(t.to, from) ? to : t.to,
+        }))]);
         updates.activity = (r) => ({ ...r, ...(same(r.account, from) ? { account: to } : {}), ...(same(r.target_account, from) ? { target_account: to } : {}) });
         updates.balances = (r) => (same(r.account, from) ? { ...r, account: to } : r);
         updates.expenses = (r) => (same(r.payment_method, from) ? { ...r, payment_method: to } : r);

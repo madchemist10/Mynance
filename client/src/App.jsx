@@ -13,11 +13,13 @@ import Budget from './pages/Budget.jsx';
 import Metrics from './pages/Metrics.jsx';
 import Projections from './pages/Projections.jsx';
 import Settings from './pages/Settings.jsx';
+import AutomaticTransfers from './pages/AutomaticTransfers.jsx';
 
 export const PAGES = [
   { id: 'dashboard', label: 'Dashboard', icon: Icons.IconDashboard, component: Dashboard },
   { id: 'expenses', label: 'Expenses', icon: Icons.IconReceipt, component: Expenses },
   { id: 'activity', label: 'Account Activity', short: 'Activity', icon: Icons.IconSwap, component: Activity },
+  { id: 'automatic-transfers', label: 'Money Movement', short: 'Transfers', icon: Icons.IconSwap, component: AutomaticTransfers },
   { id: 'balances', label: 'Balances', icon: Icons.IconBank, component: Balances },
   { id: 'income', label: 'Income', icon: Icons.IconWallet, component: Income },
   { id: 'budget', label: 'Budget', icon: Icons.IconTarget, component: Budget },

@@ -32,3 +32,18 @@ test('budget validation preserves the separate investment plan', async () => {
     { accountType: 'roth_ira', annual: 7000 },
   ]);
 });
+
+test('automatic transfers validate active account routes and normalize schedule', async () => {
+  const { validateAutomaticTransfers } = await import('../src/configSchema.js');
+  const accounts = [{ name: 'Checking' }, { name: 'Savings' }, { name: 'Old', archived: true }];
+  const result = validateAutomaticTransfers([{
+    id: 'rule-1', name: 'Monthly savings', from: 'Checking', to: 'Savings',
+    amount: 250.5, day: 31, startMonth: '2026-01', active: true,
+  }], accounts);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.value[0].day, 28);
+  assert.equal(result.value[0].amount, 250.5);
+  assert.equal(validateAutomaticTransfers([{
+    name: 'Invalid', from: 'Checking', to: 'Old', amount: 10, startMonth: '2026-01',
+  }], accounts).errors.length, 1);
+});
