@@ -16,7 +16,11 @@ export function paycheckTotals(p) {
   const reimbursements = v('reimbursements');
   const computedNet = gross - taxes - retirement - benefits + reimbursements;
   const net = p.net === null || p.net === undefined ? computedNet : p.net;
-  return { gross, taxes, retirement, benefits, reimbursements, net, computedNet, difference: net - computedNet, match: v('employer_match') };
+  const federal_tax = v('federal_tax');
+  const state_tax = v('state_tax');
+  const social_security = v('social_security');
+  const medicare = v('medicare');
+  return { gross, taxes, retirement, benefits, reimbursements, net, federal_tax, state_tax, social_security, medicare, computedNet, difference: net - computedNet, match: v('employer_match') };
 }
 
 export function inRange(records, start, end) {
