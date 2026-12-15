@@ -78,6 +78,7 @@ export default function Dashboard() {
 
   const prev = core.series.length >= 2 ? core.series[core.series.length - 2] : null;
   const nwDelta = prev ? t.netWorth - prev.netWorth : null;
+  const nwPercentage = nwDelta / prev.netWorth;
   const monthsOfCash = avg.spending.monthlyCore ? t.cash / avg.spending.monthlyCore : null;
 
   // Net worth roadmap: actual history, then projection (dashed) from today.
@@ -144,7 +145,7 @@ export default function Dashboard() {
                 <span className="hero-value">{dollars(t.netWorth)}</span>
                 {nwDelta !== null && (
                   <span className={`delta ${nwDelta >= 0 ? 'up' : 'down'}`} style={{ paddingBottom: 8 }}>
-                    {nwDelta >= 0 ? '▲' : '▼'} {signedDollars(nwDelta)} since {monthLabelLong(prev.month).split(' ')[0]}
+                    {nwDelta >= 0 ? '▲' : '▼'} {signedDollars(nwDelta)} {pct(nwPercentage)} since {monthLabelLong(prev.month).split(' ')[0]}
                   </span>
                 )}
               </div>
