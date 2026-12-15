@@ -80,6 +80,10 @@ export default function Dashboard() {
   const nwDelta = prev ? t.netWorth - prev.netWorth : null;
   const nwPercentage = nwDelta / prev.netWorth;
   const monthsOfCash = avg.spending.monthlyCore ? t.cash / avg.spending.monthlyCore : null;
+  // Change since highest recorded net worth
+  const highestNetWorth = Math.max(...core.series.map((s) => s.netWorth));
+  const nwHighDelta = t.netWorth - highestNetWorth;
+  const nwHighPercentage = highestNetWorth ? nwHighDelta / highestNetWorth : null;
 
   // Net worth roadmap: actual history, then projection (dashed) from today.
   const roadmap = useMemo(() => {
@@ -141,13 +145,20 @@ export default function Dashboard() {
           <div className="row between" style={{ alignItems: 'flex-start' }}>
             <div>
               <div className="stat-label">Net worth</div>
-              <div className="hero" style={{ marginTop: 4 }}>
+              <div className="hero" style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 20 }}>
                 <span className="hero-value">{dollars(t.netWorth)}</span>
-                {nwDelta !== null && (
-                  <span className={`delta ${nwDelta >= 0 ? 'up' : 'down'}`} style={{ paddingBottom: 8 }}>
-                    {nwDelta >= 0 ? '▲' : '▼'} {signedDollars(nwDelta)} {pct(nwPercentage)} since {monthLabelLong(prev.month).split(' ')[0]}
-                  </span>
-                )}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {nwDelta !== null && (
+                    <span className={`delta ${nwDelta >= 0 ? 'up' : 'down'}`} style={{ paddingBottom: 8 }}>
+                      {nwDelta >= 0 ? '▲' : '▼'} {signedDollars(nwDelta)} {pct(nwPercentage)} since {monthLabelLong(prev.month).split(' ')[0]}
+                    </span>
+                  )}
+                  {nwHighDelta !== 0 && (
+                    <span className={`delta ${nwHighDelta > 0 ? 'up' : 'down'}`} style={{ paddingBottom: 8 }}>
+                      {nwHighDelta > 0 ? '▲' : '▼'} {signedDollars(nwHighDelta)} {pct(nwHighPercentage)} since PEAK
+                    </span>
+                  )}
+                </div>
               </div>
               <div className="small muted" style={{ marginTop: 4 }}>
                 Assets {dollars(t.assets)} · Liabilities {dollars(t.liabilities)}
