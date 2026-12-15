@@ -24,8 +24,8 @@ function Paychecks() {
     [data.records.paychecks, y],
   );
   const sum = list.reduce(
-    (s, p) => ({ gross: s.gross + p.t.gross, taxes: s.taxes + p.t.taxes, retirement: s.retirement + p.t.retirement, benefits: s.benefits + p.t.benefits, net: s.net + p.t.net, bonus: s.bonus + (p.bonus || 0), reimbursements: s.reimbursements + (p.reimbursements || 0), match: s.match + p.t.match }),
-    { gross: 0, taxes: 0, retirement: 0, benefits: 0, net: 0, bonus: 0, reimbursements: 0, match: 0 },
+    (s, p) => ({ gross: s.gross + p.t.gross, taxes: s.taxes + p.t.taxes, retirement: s.retirement + p.t.retirement, benefits: s.benefits + p.t.benefits, net: s.net + p.t.net, bonus: s.bonus + (p.bonus || 0), reimbursements: s.reimbursements + (p.reimbursements || 0), match: s.match + p.t.match, federal_tax: s.federal_tax + p.t.federal_tax, state_tax: s.state_tax + p.t.state_tax, social_security: s.social_security + p.t.social_security, medicare: s.medicare + p.t.medicare}),
+    { gross: 0, taxes: 0, retirement: 0, benefits: 0, net: 0, bonus: 0, reimbursements: 0, match: 0, federal_tax: 0, state_tax: 0, social_security: 0, medicare: 0},
   );
   const other = otherIncome(data.records.activity, data.config.categories).filter((a) => a.date.startsWith(y));
   const otherTotal = other.reduce((s, a) => s + a.amount, 0);
@@ -46,11 +46,18 @@ function Paychecks() {
       </div>
       <div className="tiles">
         <Stat label="Gross pay" value={dollars(sum.gross)} sub={sum.bonus ? `incl. ${dollars(sum.bonus)} bonus` : `${list.length} paycheck${list.length === 1 ? '' : 's'}`} />
-        <Stat label="Taxes" value={dollars(sum.taxes)} sub={sum.gross ? `${pct(sum.taxes / sum.gross)} of gross` : ''} />
         <Stat label="Retirement saved" value={dollars(sum.retirement)} sub={sum.match ? `+ ${dollars(sum.match)} employer match` : sum.gross ? `${pct(sum.retirement / sum.gross)} of gross` : ''} />
         <Stat label="Benefits" value={dollars(sum.benefits)} sub="Medical, dental, vision, other" />
         <Stat label="Take-home pay" value={dollars(sum.net)} sub={sum.reimbursements ? `includes ${dollars(sum.reimbursements)} reimbursements` : sum.gross ? `${pct(sum.net / sum.gross)} of gross` : ''} />
         <Stat label="Other income" value={dollars(otherTotal)} sub={`${other.length} entr${other.length === 1 ? 'y' : 'ies'} from account activity`} />
+        <Stat label="True net pay" value={dollars(sum.net - sum.reimbursements)} sub={`excludes reimbursements`} />
+      </div>
+      <div className="tiles">
+        <Stat label="Taxes" value={dollars(sum.taxes)} sub={sum.gross ? `${pct(sum.taxes / sum.gross)} of gross` : ''} />
+        <Stat label="Federal Tax" value={dollars(sum.federal_tax)} sub={sum.gross ? `${pct(sum.federal_tax / sum.gross)} of gross` : ''} />
+        <Stat label="State Tax" value={dollars(sum.state_tax)} sub={sum.gross ? `${pct(sum.state_tax / sum.gross)} of gross` : ''} />
+        <Stat label="Social Security" value={dollars(sum.social_security)} sub={sum.gross ? `${pct(sum.social_security / sum.gross)} of gross` : ''} />
+        <Stat label="Medicare" value={dollars(sum.medicare)} sub={sum.gross ? `${pct(sum.medicare / sum.gross)} of gross` : ''} />
       </div>
 
       <ChartCard
