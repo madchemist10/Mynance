@@ -62,7 +62,7 @@ export default function AutomaticTransfers() {
     catch (err) { toast(err.message, 'error'); }
   };
 
-  const accountNames = accounts.map((a) => a.name);
+  const accountNames = accounts.filter((a) => ['roth_ira', 'checking', 'brokerage'].includes((a.type || '').toLowerCase())).map((a) => a.name);
   const routes = activeMonthTransfers.map((t) => ({ ...t, sourceIndex: Math.max(0, accountNames.indexOf(t.from)), targetIndex: Math.max(0, accountNames.indexOf(t.to)) }));
   const height = Math.max(150, accountNames.length * 74 + 24);
   const width = 760;
@@ -107,9 +107,9 @@ export default function AutomaticTransfers() {
         <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="xMidYMin meet">
           {accountNames.map((name, i) => <g key={name}>
             <rect x="12" y={12 + i * 74} width="180" height="48" rx="10" className="flow-node" />
-            <text x="26" y={41 + i * 74} className="flow-label">{name.length > 19 ? name.slice(0, 17) + '…' : name}</text>
+            <text x="26" y={41 + i * 74} className="flow-label">{name}</text>
             <rect x="568" y={12 + i * 74} width="180" height="48" rx="10" className="flow-node" />
-            <text x="582" y={41 + i * 74} className="flow-label">{name.length > 19 ? name.slice(0, 17) + '…' : name}</text>
+            <text x="582" y={41 + i * 74} className="flow-label">{name}</text>
           </g>)}
           {routes.map((t, i) => {
             const y1 = 36 + t.sourceIndex * 74, y2 = 36 + t.targetIndex * 74;

@@ -1417,7 +1417,7 @@ table.table {
 .transfer-visual { width:100%; overflow-x:auto; border:1px solid var(--border); border-radius:12px; background:var(--surface-2); }
 .transfer-visual svg { display:block; width:100%; min-width:580px; height:auto; }
 .flow-node { fill:var(--surface); stroke:var(--border); stroke-width:1.5; }
-.flow-label { fill:var(--ink); font-size:14px; font-weight:600; }
+.flow-label { fill:var(--ink); font-size:12px; font-weight:600; }
 .flow-line { fill:none; stroke:var(--accent); stroke-width:3; stroke-linecap:round; stroke-dasharray:9 8; animation:flow-dash 1.4s linear infinite; }
 .flow-arrow { fill:none; stroke:var(--accent); stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
 .flow-tag { fill:var(--surface); stroke:var(--accent); stroke-width:1.2; }
