@@ -226,7 +226,8 @@ export function salaryHistory(salary) {
     const prev = prevBy.get(k);
     prevBy.set(k, s);
     const change = prev && prev.salary > 0 && s.salary > 0 ? s.salary / prev.salary - 1 : null;
-    return { ...s, previous: prev?.salary ?? null, change };
+    const delta = prev && prev.salary > 0 && s.salary > 0 ? s.salary - prev.salary: null;
+    return { ...s, previous: prev?.salary ?? null, change, delta };
   });
 }
 

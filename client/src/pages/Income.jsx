@@ -209,6 +209,7 @@ function Salary() {
                   <th className="hide-mobile">Title</th>
                   <th className="num">Salary</th>
                   <th className="num">Change</th>
+                  <th className="num">Delta</th>
                   <th className="hide-mobile">Notes</th>
                 </tr>
               </thead>
@@ -223,6 +224,7 @@ function Salary() {
                       <td className="hide-mobile">{s.title}</td>
                       <td className="num">{s.salary ? dollars(s.salary) : <span className="badge">ended</span>}</td>
                       <td className={`num ${s.change > 0 ? 'good' : s.change < 0 ? 'bad' : ''}`}>{s.change === null ? '' : signedPct(s.change)}</td>
+                      <td className={`num ${s.delta > 0 ? 'good' : s.delta < 0 ? 'bad' : ''}`}>{s.delta === null ? '' : dollars(s.delta)}</td>
                       <td className="hide-mobile muted">{s.notes}</td>
                     </tr>
                   ))}
