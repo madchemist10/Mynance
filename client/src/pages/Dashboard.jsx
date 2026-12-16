@@ -85,6 +85,14 @@ export default function Dashboard() {
   const nwHighDelta = t.netWorth - highestNetWorth;
   const nwHighPercentage = highestNetWorth ? nwHighDelta / highestNetWorth : null;
 
+  // Net worth change since beginning of current year
+  const currentYear = today.slice(0, 4);
+  const yearStart = `${currentYear}-01`;
+  const priorYearRecords = core.series.filter(s => s.month < yearStart);
+  const yearStartRecord = priorYearRecords.length ? priorYearRecords[priorYearRecords.length - 1] : core.series.find(s => s.month >= yearStart);
+  const nwYtdDelta = yearStartRecord ? t.netWorth - yearStartRecord.netWorth : null;
+  const nwYtdPercentage = yearStartRecord?.netWorth ? nwYtdDelta / yearStartRecord.netWorth : null;
+
   // Net worth roadmap: actual history, then projection (dashed) from today.
   const roadmap = useMemo(() => {
     const years = settings.projection.years || 10;
@@ -149,13 +157,18 @@ export default function Dashboard() {
                 <span className="hero-value">{dollars(t.netWorth)}</span>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {nwDelta !== null && (
-                    <span className={`delta ${nwDelta >= 0 ? 'up' : 'down'}`} style={{ paddingBottom: 8 }}>
+                    <span className={`delta ${nwDelta >= 0 ? 'up' : 'down'}`} style={{ paddingBottom: 2 }}>
                       {nwDelta >= 0 ? '▲' : '▼'} {signedDollars(nwDelta)} {pct(nwPercentage)} since {monthLabelLong(prev.month).split(' ')[0]}
                     </span>
                   )}
                   {nwHighDelta !== 0 && (
-                    <span className={`delta ${nwHighDelta > 0 ? 'up' : 'down'}`} style={{ paddingBottom: 8 }}>
-                      {nwHighDelta > 0 ? '▲' : '▼'} {signedDollars(nwHighDelta)} {pct(nwHighPercentage)} since PEAK
+                    <span className={`delta ${nwHighDelta > 0 ? 'up' : 'down'}`} style={{ paddingBottom: 2 }}>
+                      {nwHighDelta > 0 ? '▲' : '▼'} {signedDollars(nwHighDelta)} {pct(nwHighPercentage)} from PEAK
+                    </span>
+                  )}
+                  {nwYtdDelta !== null && (
+                    <span className={`delta ${nwYtdDelta >= 0 ? 'up' : 'down'}`} style={{ paddingBottom: 2 }}>
+                      {nwYtdDelta >= 0 ? '▲' : '▼'} {signedDollars(nwYtdDelta)} {pct(nwYtdPercentage)} YTD
                     </span>
                   )}
                 </div>
