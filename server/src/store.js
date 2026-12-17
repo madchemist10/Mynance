@@ -144,6 +144,7 @@ export class Store {
       categories: DEFAULT_CATEGORIES,
       paymentMethods: DEFAULT_PAYMENT_METHODS,
       budgets: {},
+      expensePresets: {},
       settings: DEFAULT_SETTINGS,
     };
     for (const name of CONFIG_NAMES) {
@@ -203,7 +204,7 @@ export class Store {
   async readConfig(name) {
     const raw = await this.readConfigRaw(name);
     if (name === 'settings') return mergeSettings(raw || {});
-    if (raw === null) return name === 'categories' ? { expense: [], activity: [] } : name === 'budgets' ? {} : [];
+    if (raw === null) return name === 'categories' ? { expense: [], activity: [] } : ['budgets', 'expensePresets'].includes(name) ? {} : [];
     if (name === 'categories') return { expense: raw.expense || [], activity: raw.activity || [] };
     return raw;
   }

@@ -32,3 +32,16 @@ test('budget validation preserves the separate investment plan', async () => {
     { accountType: 'roth_ira', annual: 7000 },
   ]);
 });
+
+
+test('monthly expense presets validate as a single month-keyed configuration', async () => {
+  const { validateExpensePresets } = await import('../src/configSchema.js');
+  const result = validateExpensePresets({
+    '01': { items: [{ amount: 125.5, vendor: 'Power Co', payment_method: 'Checking', category: 'Utilities', subcategory: 'Electric', notes: 'Monthly bill', day: 15 }] },
+    '12': { items: [{ amount: 50, vendor: 'Internet', payment_method: 'Checking', category: 'Utilities', day: 1 }] },
+  });
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.value['01'].items[0].day, 15);
+  assert.equal(result.value['01'].items[0].amount, 125.5);
+  assert.equal(validateExpensePresets({ '13': { items: [] } }).errors.length, 1);
+});

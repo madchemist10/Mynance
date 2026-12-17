@@ -6,6 +6,7 @@ export const CONFIG_FILES = {
   categories: 'categories.json',
   paymentMethods: 'payment-methods.json',
   budgets: 'budgets.json',
+  expensePresets: 'expense-presets.json',
   settings: 'settings.json',
 };
 
@@ -167,10 +168,31 @@ export function validateSettings(value) {
   return { value: mergeSettings(value), errors: [] };
 }
 
+
+export function validateExpensePresets(value) {
+  const errors = [];
+  if (!isPlainObject(value)) return { errors: ['expense presets must be an object keyed by month'] };
+  const out = {};
+  for (const [month, preset] of Object.entries(value)) {
+    if (!/^\d{2}$/.test(month) || Number(month) < 1 || Number(month) > 12) { errors.push(`Invalid expense preset month "${month}"`); continue; }
+    if (!Array.isArray(preset?.items)) { errors.push(`Expense preset ${month} must contain an items list`); continue; }
+    out[month] = { items: preset.items.map((it) => ({
+      amount: Math.round(num(it?.amount) * 100) / 100, vendor: str(it?.vendor),
+      payment_method: str(it?.payment_method), category: str(it?.category),
+      subcategory: str(it?.subcategory), notes: str(it?.notes), day: Math.max(1, Math.min(31, Math.round(num(it?.day, 1)))),
+    })) };
+    for (const it of out[month].items) {
+      if (!it.vendor || !it.payment_method || !it.category) errors.push(`Expense preset ${month}: vendor, payment method and category are required`);
+    }
+  }
+  return { value: out, errors };
+}
+
 export const VALIDATORS = {
   accounts: validateAccounts,
   categories: validateCategories,
   paymentMethods: validatePaymentMethods,
   budgets: validateBudgets,
+  expensePresets: validateExpensePresets,
   settings: validateSettings,
 };

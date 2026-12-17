@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
-import { useData, usePref } from '../store.jsx';
+import { useData, useToast, usePref } from '../store.jsx';
 import { useForms } from '../App.jsx';
-import { Card, Select, Empty, Stat } from '../components/ui.jsx';
+import { Card, Select, Empty, Stat, Field, MoneyInput, useSaving } from '../components/ui.jsx';
 import { IconPlus, IconDownload, IconSearch } from '../components/icons.jsx';
 import { money, dollars } from '../lib/format.js';
 import { monthKey, monthLabelLong, formatDate, addMonthKey, monthEnd } from '../lib/dates.js';
-import { paymentMethodOptions, subcategoryOptions } from '../lib/options.js';
+import { paymentMethodOptions, subcategoryOptions, expenseCategoryOptions } from '../lib/options.js';
 
 const lower = (s) => String(s ?? '').toLowerCase();
 
@@ -48,8 +48,90 @@ export function periodOptions(records) {
 
 const PAGE = 150;
 
+const MONTHS = Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1).padStart(2, '0'), label: new Date(2000, i, 1).toLocaleString('en-US', { month: 'long' }) }));
+
+function ExpensePresets({ data, today, saveConfig, create }) {
+  const toast = useToast();
+  const { saving, error, setError, run } = useSaving();
+  const presets = data.config.expensePresets || {};
+  const currentYear = Number(today.slice(0, 4));
+  const [month, setMonth] = useState(today.slice(5, 7));
+  const [year, setYear] = useState(String(currentYear));
+  const [category, setCategory] = useState('');
+  const [subcategory, setSubcategory] = useState('');
+  const [editing, setEditing] = useState(-1);
+  const [form, setForm] = useState({ amount: '', vendor: '', payment_method: '', category: '', subcategory: '', notes: '', day: 1 });
+  const items = presets[month]?.items || [];
+  const methods = paymentMethodOptions(data.config).flatMap((g) => g.options);
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const reset = () => { setForm({ amount: '', vendor: '', payment_method: '', category: '', subcategory: '', notes: '', day: 1 }); setEditing(-1); };
+  const saveItem = async (e) => {
+    e.preventDefault();
+    if (form.amount === '' || !form.vendor.trim() || !form.payment_method || !form.category) return setError('Amount, vendor, payment method and category are required.');
+    const next = items.slice();
+    const item = { ...form, amount: Number(form.amount), day: Number(form.day) || 1 };
+    if (editing >= 0) next[editing] = item; else next.push(item);
+    const ok = await run(() => saveConfig('expensePresets', { ...presets, [month]: { items: next } })).catch(() => false);
+    if (ok) { toast('Monthly preset saved'); reset(); }
+  };
+  const removeItem = async (index) => {
+    const next = items.filter((_, i) => i !== index);
+    await saveConfig('expensePresets', { ...presets, [month]: { items: next } });
+    toast('Preset entry removed');
+  };
+  const createTransactions = async () => {
+    if (!items.length) return setError('Add at least one expense to this month’s preset.');
+    const ok = await run(async () => {
+      for (const item of items) {
+        const lastDay = new Date(Number(year), Number(month), 0).getDate();
+        const day = Math.min(item.day || 1, lastDay);
+        const date = `${year}-${month}-${String(day).padStart(2, '0')}`;
+        if (date <= today) throw new Error(`The ${MONTHS[Number(month)-1].label} ${year} preset includes a date that is not in the future. Choose a future month/year to create pending transactions.`);
+        await create('expenses', { date, amount: item.amount, vendor: item.vendor, payment_method: item.payment_method, category: item.category, subcategory: item.subcategory || '', notes: item.notes || '' });
+      }
+      return true;
+    }).catch(() => false);
+    if (ok) toast(`Created ${items.length} expense${items.length === 1 ? '' : 's'} for ${MONTHS[Number(month)-1].label} ${year}`);
+  };
+  const filtered = items.filter((x) => (!category || lower(x.category) === lower(category)) && (!subcategory || lower(x.subcategory) === lower(subcategory)));
+  const total = filtered.reduce((sum, x) => sum + Number(x.amount || 0), 0);
+  const subs = form.category ? subcategoryOptions(data.config, form.category) : [];
+  return <div className="stack">
+    <div className="filter-bar">
+      <Select small value={month} onChange={(v) => { setMonth(v); reset(); }} options={MONTHS} aria-label="Preset month" />
+      <Select small value={year} onChange={setYear} options={[{ value: String(currentYear), label: String(currentYear) }, { value: String(currentYear + 1), label: String(currentYear + 1) }]} aria-label="Target year" />
+      <Select small value={category} onChange={(v) => { setCategory(v); setSubcategory(''); }} options={data.config.categories.expense.filter((c) => !c.archived).map((c) => ({ value: c.name, label: c.name }))} placeholder="All categories" />
+      <Select small value={subcategory} onChange={setSubcategory} options={category ? subcategoryOptions(data.config, category) : []} placeholder="All subcategories" disabled={!category} />
+      <span className="spacer" />
+      <button className="btn primary sm" onClick={createTransactions} disabled={!items.length || saving}>Create pending transactions</button>
+    </div>
+    <div className="tiles"><Stat label="Preset total" value={dollars(total)} sub={`${filtered.length} entries · ${MONTHS[Number(month)-1].label}`} /></div>
+    <Card title={`${MONTHS[Number(month)-1].label} preset`} subtitle="One preset per calendar month. Entries are reusable for any selected year.">
+      {filtered.length ? filtered.map((item) => {
+        const index = items.indexOf(item);
+        return <div className="list-item" key={`${item.vendor}-${index}`}><div className="grow"><div className="title">{item.vendor}</div><div className="sub">{item.category}{item.subcategory ? ` › ${item.subcategory}` : ''} · {item.payment_method} · Day {item.day}{item.notes ? ` · ${item.notes}` : ''}</div></div><strong className="amount">{money(item.amount)}</strong><button className="btn sm" onClick={() => { setEditing(index); setForm({ ...item }); }}>Edit</button><button className="btn sm danger" onClick={() => removeItem(index)}>Delete</button></div>;
+      }) : <Empty title="No preset entries" >Add recurring expenses below to build this month’s preset.</Empty>}
+      <form className="form" onSubmit={saveItem}>
+        <h3>{editing >= 0 ? 'Edit preset entry' : 'Add preset entry'}</h3>
+        <div className="form-grid">
+          <Field label="Amount"><MoneyInput value={form.amount} onChange={(v) => set('amount', v)} allowNegative /></Field>
+          <Field label="Vendor"><input className="input" value={form.vendor} onChange={(e) => set('vendor', e.target.value)} /></Field>
+          <Field label="Category"><Select value={form.category} onChange={(v) => setForm((f) => ({ ...f, category: v, subcategory: '' }))} options={expenseCategoryOptions(data.config)} placeholder="Choose…" /></Field>
+          <Field label="Subcategory"><Select value={form.subcategory} onChange={(v) => set('subcategory', v)} options={subs} placeholder="Choose…" disabled={!subs.length} /></Field>
+          <Field label="Payment method"><Select value={form.payment_method} onChange={(v) => set('payment_method', v)} options={methods} placeholder="Choose…" /></Field>
+          <Field label="Day of month"><input className="input" type="number" min="1" max="31" value={form.day} onChange={(e) => set('day', e.target.value)} /></Field>
+          <Field label="Notes" className="full"><input className="input" value={form.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
+        </div>
+        {error && <div className="form-error">{error}</div>}
+        <div className="form-actions"><button className="btn primary" type="submit" disabled={saving}>{editing >= 0 ? 'Save entry' : 'Add entry'}</button>{editing >= 0 && <button className="btn" type="button" onClick={reset}>Cancel edit</button>}</div>
+      </form>
+    </Card>
+  </div>;
+}
+
+
 export default function Expenses() {
-  const { data, today } = useData();
+  const { data, today, saveConfig, create } = useData();
   const openForm = useForms();
   const [period, setPeriod] = usePref('expenses.period', 'month');
   const [category, setCategory] = useState('');
@@ -58,6 +140,7 @@ export default function Expenses() {
   const [q, setQ] = useState('');
   const [showPending, setShowPending] = useState(false);
   const [limit, setLimit] = useState(PAGE);
+  const [tab, setTab] = useState('expenses');
 
   const [start, end] = periodRange(period, today);
   const filtered = useMemo(() => {
@@ -105,6 +188,8 @@ export default function Expenses() {
 
   return (
     <div className="stack">
+      <div className="tabs" role="tablist"><button className={`tab ${tab === 'expenses' ? 'on' : ''}`} onClick={() => setTab('expenses')}>Expenses</button><button className={`tab ${tab === 'presets' ? 'on' : ''}`} onClick={() => setTab('presets')}>Monthly presets</button></div>
+      {tab === 'presets' ? <ExpensePresets data={data} today={today} saveConfig={saveConfig} create={create} /> : <>
       <div className="filter-bar">
         <Select small value={period} onChange={(v) => { setPeriod(v); setLimit(PAGE); }} options={periodOptions(data.records.expenses)} aria-label="Period" style={{ width: 'auto' }} />
         <Select small value={category} onChange={(v) => { setCategory(v); setSubcategory(''); }} options={cats} placeholder="All categories" aria-label="Category" style={{ width: 'auto' }} />
@@ -177,6 +262,7 @@ export default function Expenses() {
           </div>
         )}
       </Card>
+      </>}
     </div>
   );
 }
