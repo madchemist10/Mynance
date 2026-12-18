@@ -59,63 +59,148 @@ function ExpensePresets({ data, today, saveConfig, create }) {
   const [year, setYear] = useState(String(currentYear));
   const [category, setCategory] = useState('');
   const [subcategory, setSubcategory] = useState('');
-  const [editing, setEditing] = useState(-1);
+  const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ amount: '', vendor: '', payment_method: '', category: '', subcategory: '', notes: '', day: 1 });
-  const items = presets[month]?.items || [];
+  // The config validator only accepts calendar-month keys (01-12).
+  // Store all-month presets as tagged copies under each valid month key.
+  const legacyGlobalItems = presets.all?.items || [];
+  const taggedGlobalItems = MONTHS.flatMap((m) => (presets[m.value]?.items || []).filter((item) => item._allMonths));
+  const globalItems = legacyGlobalItems.length ? legacyGlobalItems : (taggedGlobalItems.length ? (presets['01']?.items || []).filter((item) => item._allMonths) : []);
+  const monthItems = month === 'all' ? [] : (presets[month]?.items || []).filter((item) => !item._allMonths);
+  const items = month === 'all'
+    ? globalItems.map((item, index) => ({ ...item, _scope: 'all', _index: index }))
+    : [
+        ...globalItems.map((item, index) => ({ ...item, _scope: 'all', _index: index })),
+        ...monthItems.map((item, index) => ({ ...item, _scope: month, _index: index }))
+      ];
   const methods = paymentMethodOptions(data.config).flatMap((g) => g.options);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-  const reset = () => { setForm({ amount: '', vendor: '', payment_method: '', category: '', subcategory: '', notes: '', day: 1 }); setEditing(-1); };
+  const reset = () => {
+    setForm({ amount: '', vendor: '', payment_method: '', category: '', subcategory: '', notes: '', day: 1 });
+    setEditing(null);
+  };
   const saveItem = async (e) => {
     e.preventDefault();
-    if (form.amount === '' || !form.vendor.trim() || !form.payment_method || !form.category) return setError('Amount, vendor, payment method and category are required.');
-    const next = items.slice();
+    if (form.amount === '' || !form.vendor.trim() || !form.payment_method || !form.category) {
+      return setError('Amount, vendor, payment method and category are required.');
+    }
+    const scope = editing?.scope || (month === 'all' ? 'all' : month);
     const item = { ...form, amount: Number(form.amount), day: Number(form.day) || 1 };
-    if (editing >= 0) next[editing] = item; else next.push(item);
-    const ok = await run(() => saveConfig('expensePresets', { ...presets, [month]: { items: next } })).catch(() => false);
-    if (ok) { toast('Monthly preset saved'); reset(); }
+    let nextConfig = { ...presets };
+    // Strip the legacy invalid key when writing any updated configuration.
+    delete nextConfig.all;
+    if (scope === 'all') {
+      const current = globalItems.slice();
+      if (editing) current[editing.index] = { ...item, _allMonths: true };
+      else current.push({ ...item, _allMonths: true });
+      for (const m of MONTHS) {
+        const existing = (presets[m.value]?.items || []).filter((entry) => !entry._allMonths);
+        nextConfig[m.value] = { items: [...existing, ...current] };
+      }
+    } else {
+      const next = (presets[scope]?.items || []).filter((entry) => !entry._allMonths);
+      if (editing) next[editing.index] = item;
+      else next.push(item);
+      nextConfig[scope] = { items: [...next, ...(presets[scope]?.items || []).filter((entry) => entry._allMonths)] };
+    }
+    const ok = await run(() => saveConfig('expensePresets', nextConfig)).catch(() => false);
+    if (ok) {
+      toast(scope === 'all' ? 'All-month preset saved' : 'Monthly preset saved');
+      reset();
+    }
   };
-  const removeItem = async (index) => {
-    const next = items.filter((_, i) => i !== index);
-    await saveConfig('expensePresets', { ...presets, [month]: { items: next } });
+  const removeItem = async (scope, index) => {
+    const nextConfig = { ...presets };
+    delete nextConfig.all;
+    if (scope === 'all') {
+      for (const m of MONTHS) {
+        const monthEntries = presets[m.value]?.items || [];
+        let seen = -1;
+        nextConfig[m.value] = { items: monthEntries.filter((entry) => {
+          if (!entry._allMonths) return true;
+          seen += 1;
+          return seen !== index;
+        }) };
+      }
+    } else {
+      const entries = (presets[scope]?.items || []).filter((entry) => !entry._allMonths);
+      const next = entries.filter((_, i) => i !== index);
+      nextConfig[scope] = { items: [...next, ...(presets[scope]?.items || []).filter((entry) => entry._allMonths)] };
+    }
+    await saveConfig('expensePresets', nextConfig);
     toast('Preset entry removed');
+    if (editing?.scope === scope && editing.index === index) reset();
   };
   const createTransactions = async () => {
-    if (!items.length) return setError('Add at least one expense to this month’s preset.');
+    const monthsToCreate = month === 'all' ? MONTHS : [MONTHS[Number(month) - 1]];
+    const allItems = month === 'all'
+      ? globalItems
+      : [...globalItems, ...monthItems];
+    if (!allItems.length) return setError('Add at least one expense to this preset.');
+    const planned = monthsToCreate.flatMap((m) => allItems.map((item) => ({ item, month: m.value, monthLabel: m.label })));
+    const invalid = planned.find(({ item, month: m }) => {
+      const lastDay = new Date(Number(year), Number(m), 0).getDate();
+      const day = Math.min(item.day || 1, lastDay);
+      return `${year}-${m}-${String(day).padStart(2, '0')}` <= today;
+    });
+    if (invalid) {
+      return setError(`The ${invalid.monthLabel} ${year} preset includes a date that is not in the future. Choose a future month/year to create pending transactions.`);
+    }
     const ok = await run(async () => {
-      for (const item of items) {
-        const lastDay = new Date(Number(year), Number(month), 0).getDate();
+      for (const { item, month: m } of planned) {
+        const lastDay = new Date(Number(year), Number(m), 0).getDate();
         const day = Math.min(item.day || 1, lastDay);
-        const date = `${year}-${month}-${String(day).padStart(2, '0')}`;
-        if (date <= today) throw new Error(`The ${MONTHS[Number(month)-1].label} ${year} preset includes a date that is not in the future. Choose a future month/year to create pending transactions.`);
+        const date = `${year}-${m}-${String(day).padStart(2, '0')}`;
         await create('expenses', { date, amount: item.amount, vendor: item.vendor, payment_method: item.payment_method, category: item.category, subcategory: item.subcategory || '', notes: item.notes || '' });
       }
       return true;
     }).catch(() => false);
-    if (ok) toast(`Created ${items.length} expense${items.length === 1 ? '' : 's'} for ${MONTHS[Number(month)-1].label} ${year}`);
+    if (ok) toast(`Created ${planned.length} pending expense${planned.length === 1 ? '' : 's'}${month === 'all' ? ` across all months of ${year}` : ` for ${monthsToCreate[0].label} ${year}`}`);
   };
   const filtered = items.filter((x) => (!category || lower(x.category) === lower(category)) && (!subcategory || lower(x.subcategory) === lower(subcategory)));
   const total = filtered.reduce((sum, x) => sum + Number(x.amount || 0), 0);
   const subs = form.category ? subcategoryOptions(data.config, form.category) : [];
+  const vendorList = [...new Set([
+    ...data.records.expenses.map((e) => e.vendor),
+    ...Object.values(presets).flatMap((p) => (p.items || []).map((item) => item.vendor))
+  ].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const matchingVendors = vendorList.filter((vendor) => !form.vendor.trim() || lower(vendor).includes(lower(form.vendor.trim())));
+  const monthLabel = month === 'all' ? 'All months' : MONTHS[Number(month) - 1].label;
   return <div className="stack">
     <div className="filter-bar">
-      <Select small value={month} onChange={(v) => { setMonth(v); reset(); }} options={MONTHS} aria-label="Preset month" />
+      <Select small value={month} onChange={(v) => { setMonth(v); reset(); }} options={[{ value: 'all', label: 'All months' }, ...MONTHS]} aria-label="Preset month" />
       <Select small value={year} onChange={setYear} options={[{ value: String(currentYear), label: String(currentYear) }, { value: String(currentYear + 1), label: String(currentYear + 1) }]} aria-label="Target year" />
       <Select small value={category} onChange={(v) => { setCategory(v); setSubcategory(''); }} options={data.config.categories.expense.filter((c) => !c.archived).map((c) => ({ value: c.name, label: c.name }))} placeholder="All categories" />
       <Select small value={subcategory} onChange={setSubcategory} options={category ? subcategoryOptions(data.config, category) : []} placeholder="All subcategories" disabled={!category} />
       <span className="spacer" />
       <button className="btn primary sm" onClick={createTransactions} disabled={!items.length || saving}>Create pending transactions</button>
     </div>
-    <div className="tiles"><Stat label="Preset total" value={dollars(total)} sub={`${filtered.length} entries · ${MONTHS[Number(month)-1].label}`} /></div>
-    <Card title={`${MONTHS[Number(month)-1].label} preset`} subtitle="One preset per calendar month. Entries are reusable for any selected year.">
+    <div className="tiles"><Stat label="Preset total" value={dollars(total)} sub={`${filtered.length} entries · ${monthLabel}`} /></div>
+    <Card title={`${monthLabel} preset`} subtitle={month === 'all' ? 'These entries are reused every month. Creating transactions here generates them for all 12 months of the selected year.' : 'All-month entries are included alongside this month’s entries. Both can be managed independently.'}>
       {filtered.length ? filtered.map((item) => {
-        const index = items.indexOf(item);
-        return <div className="list-item" key={`${item.vendor}-${index}`}><div className="grow"><div className="title">{item.vendor}</div><div className="sub">{item.category}{item.subcategory ? ` › ${item.subcategory}` : ''} · {item.payment_method} · Day {item.day}{item.notes ? ` · ${item.notes}` : ''}</div></div><strong className="amount">{money(item.amount)}</strong><button className="btn sm" onClick={() => { setEditing(index); setForm({ ...item }); }}>Edit</button><button className="btn sm danger" onClick={() => removeItem(index)}>Delete</button></div>;
-      }) : <Empty title="No preset entries" >Add recurring expenses below to build this month’s preset.</Empty>}
+        const scope = item._scope;
+        const index = item._index;
+        return <div className="list-item" key={`${scope}-${item.vendor}-${index}`}>
+          <div className="grow">
+            <div className="title">{item.vendor} {scope === 'all' && <span className="badge">All months</span>}</div>
+            <div className="sub">{item.category}{item.subcategory ? ` › ${item.subcategory}` : ''} · {item.payment_method} · Day {item.day}{item.notes ? ` · ${item.notes}` : ''}</div>
+          </div>
+          <strong className="amount">{money(item.amount)}</strong>
+          <button className="btn sm" onClick={() => { setEditing({ scope, index }); const { _scope, _index, ...preset } = item; setForm(preset); }}>Edit</button>
+          <button className="btn sm danger" onClick={() => removeItem(scope, index)}>Delete</button>
+        </div>;
+      }) : <Empty title="No preset entries">Add recurring expenses below to build this {month === 'all' ? 'all-month' : 'month’s'} preset.</Empty>}
       <form className="form" onSubmit={saveItem}>
-        <h3>{editing >= 0 ? 'Edit preset entry' : 'Add preset entry'}</h3>
+        <h3>{editing ? 'Edit preset entry' : 'Add preset entry'}</h3>
+        {editing && editing.scope !== month && month !== 'all' && <div className="small ink-2">Editing an all-month preset. Changes will apply to every month.</div>}
         <div className="form-grid">
           <Field label="Amount"><MoneyInput value={form.amount} onChange={(v) => set('amount', v)} allowNegative /></Field>
-          <Field label="Vendor"><input className="input" value={form.vendor} onChange={(e) => set('vendor', e.target.value)} /></Field>
+          <Field label="Vendor">
+            <input className="input" list="monthly-preset-vendors" value={form.vendor} onChange={(e) => set('vendor', e.target.value)} autoComplete="off" />
+            <datalist id="monthly-preset-vendors">
+              {matchingVendors.map((vendor) => <option key={vendor} value={vendor} />)}
+            </datalist>
+          </Field>
           <Field label="Category"><Select value={form.category} onChange={(v) => setForm((f) => ({ ...f, category: v, subcategory: '' }))} options={expenseCategoryOptions(data.config)} placeholder="Choose…" /></Field>
           <Field label="Subcategory"><Select value={form.subcategory} onChange={(v) => set('subcategory', v)} options={subs} placeholder="Choose…" disabled={!subs.length} /></Field>
           <Field label="Payment method"><Select value={form.payment_method} onChange={(v) => set('payment_method', v)} options={methods} placeholder="Choose…" /></Field>
@@ -123,12 +208,11 @@ function ExpensePresets({ data, today, saveConfig, create }) {
           <Field label="Notes" className="full"><input className="input" value={form.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
         </div>
         {error && <div className="form-error">{error}</div>}
-        <div className="form-actions"><button className="btn primary" type="submit" disabled={saving}>{editing >= 0 ? 'Save entry' : 'Add entry'}</button>{editing >= 0 && <button className="btn" type="button" onClick={reset}>Cancel edit</button>}</div>
+        <div className="form-actions"><button className="btn primary" type="submit" disabled={saving}>{editing ? 'Save entry' : 'Add entry'}</button>{editing && <button className="btn" type="button" onClick={reset}>Cancel edit</button>}</div>
       </form>
     </Card>
   </div>;
 }
-
 
 export default function Expenses() {
   const { data, today, saveConfig, create } = useData();
