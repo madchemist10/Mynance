@@ -61,12 +61,24 @@ function ExpensePresets({ data, today, saveConfig, create }) {
   const [subcategory, setSubcategory] = useState('');
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState({ amount: '', vendor: '', payment_method: '', category: '', subcategory: '', notes: '', day: 1 });
-  // The config validator only accepts calendar-month keys (01-12).
-  // Store all-month presets as tagged copies under each valid month key.
-  const legacyGlobalItems = presets.all?.items || [];
-  const taggedGlobalItems = MONTHS.flatMap((m) => (presets[m.value]?.items || []).filter((item) => item._allMonths));
-  const globalItems = legacyGlobalItems.length ? legacyGlobalItems : (taggedGlobalItems.length ? (presets['01']?.items || []).filter((item) => item._allMonths) : []);
-  const monthItems = month === 'all' ? [] : (presets[month]?.items || []).filter((item) => !item._allMonths);
+  // Global presets are stored as identical ordinary entries in each valid month bucket.
+  // Detect them by intersecting entries across all 12 months; this avoids relying on
+  // custom metadata fields that the config validator may strip.
+  const presetSignature = (item) => JSON.stringify({
+    amount: Number(item.amount || 0), vendor: item.vendor || '',
+    payment_method: item.payment_method || '', category: item.category || '',
+    subcategory: item.subcategory || '', notes: item.notes || '', day: Number(item.day) || 1
+  });
+  const monthEntries = Object.fromEntries(MONTHS.map((m) => [m.value, (presets[m.value]?.items || [])]));
+  const candidateSignatures = new Set(MONTHS.flatMap((m) => monthEntries[m.value].map(presetSignature)));
+  const globalSignatures = new Set([...candidateSignatures].filter((sig) =>
+    MONTHS.every((m) => monthEntries[m.value].some((item) => presetSignature(item) === sig))
+  ));
+  const globalSourceMonth = MONTHS.find((m) => monthEntries[m.value].some((item) => globalSignatures.has(presetSignature(item))));
+  const globalItems = globalSourceMonth
+    ? monthEntries[globalSourceMonth.value].filter((item) => globalSignatures.has(presetSignature(item)))
+    : [];
+  const monthItems = month === 'all' ? [] : monthEntries[month].filter((item) => !globalSignatures.has(presetSignature(item)));
   const items = month === 'all'
     ? globalItems.map((item, index) => ({ ...item, _scope: 'all', _index: index }))
     : [
@@ -87,21 +99,20 @@ function ExpensePresets({ data, today, saveConfig, create }) {
     const scope = editing?.scope || (month === 'all' ? 'all' : month);
     const item = { ...form, amount: Number(form.amount), day: Number(form.day) || 1 };
     let nextConfig = { ...presets };
-    // Strip the legacy invalid key when writing any updated configuration.
     delete nextConfig.all;
     if (scope === 'all') {
-      const current = globalItems.slice();
-      if (editing) current[editing.index] = { ...item, _allMonths: true };
-      else current.push({ ...item, _allMonths: true });
+      const current = globalItems.map((entry) => ({ ...entry }));
+      if (editing) current[editing.index] = item;
+      else current.push(item);
       for (const m of MONTHS) {
-        const existing = (presets[m.value]?.items || []).filter((entry) => !entry._allMonths);
+        const existing = monthEntries[m.value].filter((entry) => !globalSignatures.has(presetSignature(entry)));
         nextConfig[m.value] = { items: [...existing, ...current] };
       }
     } else {
-      const next = (presets[scope]?.items || []).filter((entry) => !entry._allMonths);
-      if (editing) next[editing.index] = item;
-      else next.push(item);
-      nextConfig[scope] = { items: [...next, ...(presets[scope]?.items || []).filter((entry) => entry._allMonths)] };
+      const existing = monthEntries[scope].filter((entry) => !globalSignatures.has(presetSignature(entry)));
+      const next = existing.slice();
+      if (editing) next[editing.index] = item; else next.push(item);
+      nextConfig[scope] = { items: [...next, ...globalItems] };
     }
     const ok = await run(() => saveConfig('expensePresets', nextConfig)).catch(() => false);
     if (ok) {
@@ -113,19 +124,15 @@ function ExpensePresets({ data, today, saveConfig, create }) {
     const nextConfig = { ...presets };
     delete nextConfig.all;
     if (scope === 'all') {
+      const remaining = globalItems.filter((_, i) => i !== index);
       for (const m of MONTHS) {
-        const monthEntries = presets[m.value]?.items || [];
-        let seen = -1;
-        nextConfig[m.value] = { items: monthEntries.filter((entry) => {
-          if (!entry._allMonths) return true;
-          seen += 1;
-          return seen !== index;
-        }) };
+        const existing = monthEntries[m.value].filter((entry) => !globalSignatures.has(presetSignature(entry)));
+        nextConfig[m.value] = { items: [...existing, ...remaining] };
       }
     } else {
-      const entries = (presets[scope]?.items || []).filter((entry) => !entry._allMonths);
-      const next = entries.filter((_, i) => i !== index);
-      nextConfig[scope] = { items: [...next, ...(presets[scope]?.items || []).filter((entry) => entry._allMonths)] };
+      const existing = monthEntries[scope].filter((entry) => !globalSignatures.has(presetSignature(entry)));
+      const next = existing.filter((_, i) => i !== index);
+      nextConfig[scope] = { items: [...next, ...globalItems] };
     }
     await saveConfig('expensePresets', nextConfig);
     toast('Preset entry removed');
