@@ -89,6 +89,7 @@ edit it in a spreadsheet or text editor, track it in git, or back it up by copyi
       categories.json        Expense categories + subcategories, account-activity categories
       payment-methods.json   Extra payment methods that are not accounts (e.g. Cash)
       budgets.json           Annual budgets, keyed by year
+      expense-presets.json   One reusable expense preset per calendar month
       settings.json          Preferences and projection / retirement assumptions
     records/
       expenses.csv           date,amount,vendor,payment_method,category,subcategory,notes,id
@@ -101,6 +102,8 @@ edit it in a spreadsheet or text editor, track it in git, or back it up by copyi
 Conventions
 - Dates are YYYY-MM-DD. Amounts are plain numbers with 2 decimals (no $ or commas).
 - expenses.csv: amount is positive for a purchase, negative for a refund.
+- expense-presets.json: one entry set per month number (01–12); entries are templates,
+  and creating them for a year writes dated expense transactions to expenses.csv.
 - account-activity.csv: amount is positive for money into the account
   (deposit, contribution, credit card payment) and negative for money out. For a credit
   card payment, account is the source account and target_account names the card being paid.

@@ -14,7 +14,11 @@ and back them up by copying the folder.
   income vs expenses, cash / investments / home equity split, monthly expense average with
   categories you can switch off, account balances, and daily/monthly averages.
 - **Expenses**: date, amount, vendor, payment method, category, subcategory, notes. Typing a
-  known vendor fills in its usual category and payment method.
+  known vendor fills in its usual category and payment method. The Expenses page also has a
+  **Monthly presets** tab for one reusable expense preset per calendar month. Preset entries
+  include amount, vendor, payment method, category, subcategory, notes and day of month;
+  select the target year (current or next year) and create them as dated expense transactions.
+  Presets can be edited, filtered by category/subcategory and totaled before creation.
 - **Account activity**: deposits, transfers, contributions, credit card payments and interest. Credit-card payments identify the specific card being paid. The Activity page shows both the estimated balance through today and a projected balance that includes future-dated account activity, credit-card purchases/refunds and payments targeted to each card.
 - **Balances**: record every account's balance for a day on one screen. Missing daily entries are automatically carried forward for non-archived accounts; manually entered daily values take precedence. Credit-card balances are recalculated from card purchases and payments. Investment accounts
   also record the total contributed.
@@ -139,7 +143,9 @@ data/
 Conventions:
 
 - Dates are `YYYY-MM-DD`. Amounts are plain numbers (`1234.50`), with no `$` or commas.
-- **Expenses**: positive for a purchase, negative for a refund.
+- **Expenses**: positive for a purchase, negative for a refund. Monthly presets are configuration,
+  not transactions; creating a preset for a selected year copies its entries into expenses.csv
+  with dates in the selected month. Preset configuration is included in routine ZIP backups.
 - **Account activity**: positive when money goes *into* the account (a deposit, a
   contribution, a credit card payment), negative when it leaves. For a *Credit Card Payment*,
   `account` is the account the money moves from and `target_account` is the credit card
