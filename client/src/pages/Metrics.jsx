@@ -505,6 +505,115 @@ function NetWorth({ start, end }) {
   );
 }
 
+// ---------------- Net worth growth ----------------
+function NetWorthGrowth() {
+  const { data, today } = useData();
+
+  const years = useMemo(() => {
+    const firstYear = Math.min(
+      ...data.records.balances
+        .filter((r) => r.date)
+        .map((r) => Number(r.date.slice(0, 4))),
+      Number(today.slice(0, 4))
+    );
+
+    return Array.from(
+      { length: Number(today.slice(0, 4)) - firstYear + 1 },
+      (_, i) => String(firstYear + i)
+    );
+  }, [data.records.balances, today]);
+
+  const [startYear, setStartYear] = useState(
+    () => String(Number(today.slice(0, 4)) - 1)
+  );
+  const [endYear, setEndYear] = useState(
+    () => today.slice(0, 4)
+  );
+
+  const index = useMemo(
+    () => buildBalanceIndex(data.records.balances),
+    [data.records.balances]
+  );
+
+  const startDate = `${startYear}-01-01`;
+  const endDate = endYear === today.slice(0, 4)
+    ? today
+    : `${endYear}-12-31`;
+
+  const startValue = snapshot(
+    data.config.accounts, index, startDate
+  ).totals.netWorth;
+
+  const endValue = snapshot(
+    data.config.accounts, index, endDate
+  ).totals.netWorth;
+
+  const difference = endValue - startValue;
+
+  const change = startValue
+    ? (difference / startValue) * 100
+    : null;
+
+  return (
+    <div className="stack">
+      <Card
+        title="Net worth growth"
+        subtitle="Measure the percentage change in net worth between two calendar years."
+      >
+        <div className="form-grid" style={{ maxWidth: 680 }}>
+          <Field label="Start year">
+            <Select
+              value={startYear}
+              onChange={setStartYear}
+              options={years
+                .filter((y) => y <= endYear)
+                .map((y) => ({ value: y, label: y }))}
+            />
+          </Field>
+
+          <Field label="End year">
+            <Select
+              value={endYear}
+              onChange={setEndYear}
+              options={years
+                .filter((y) => y >= startYear)
+                .map((y) => ({ value: y, label: y }))}
+            />
+          </Field>
+        </div>
+
+        <div className="tiles" style={{ marginTop: 20 }}>
+          <Stat
+            label="Starting net worth"
+            value={dollars(startValue)}
+            sub={`January 1, ${startYear}`}
+          />
+
+          <Stat
+            label="Ending net worth"
+            value={dollars(endValue)}
+            sub={endDate === today
+              ? `As of today · ${today}`
+              : `December 31, ${endYear}`}
+          />
+
+          <Stat
+            label="Net worth change"
+            value={signedDollars(difference)}
+          />
+
+          <Stat
+            label="Percentage change"
+            value={change === null
+              ? 'N/A'
+              : signedPct(change / 100, 2)}
+          />
+        </div>
+      </Card>
+    </div>
+  );
+}
+
 export default function Metrics() {
   const { data, today } = useData();
   const [tab, setTab] = usePref('metrics.tab', 'spending');
@@ -532,9 +641,10 @@ export default function Metrics() {
           { value: 'income', label: 'Income & savings' },
           { value: 'investments', label: 'Investments' },
           { value: 'networth', label: 'Net worth & allocation' },
+          { value: 'networthGrowth', label: 'Net Worth Growth' },
         ]}
       />
-      {tab !== 'expenseCompare' && <div className="filter-bar">
+      {tab !== 'expenseCompare' && tab !== 'networthGrowth' && <div className="filter-bar">
         <Select
           small
           value={range}
@@ -577,6 +687,7 @@ export default function Metrics() {
       {tab === 'income' && <IncomeSavings start={start} end={end} exclude={rollupExclude} />}
       {tab === 'investments' && <Investments start={start} end={end} />}
       {tab === 'networth' && <NetWorth start={start} end={end} />}
+      {tab === 'networthGrowth' && <NetWorthGrowth />}
     </div>
   );
 }
