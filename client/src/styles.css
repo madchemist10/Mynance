@@ -1403,3 +1403,5 @@ table.table {
   height: 22px;
   color: var(--accent-ink);
 }
+
+.cashflow-income-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 12px; }

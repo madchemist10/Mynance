@@ -7,6 +7,8 @@ import { projectInvestments, retirementPlan, endOfYearCashPosition } from '../li
 import { averages } from '../lib/spending.js';
 import { dollars, pct, signedDollars } from '../lib/format.js';
 import { monthLabel, monthLabelLong } from '../lib/dates.js';
+import { itemMonthAmount } from '../lib/budget.js';
+import { paycheckTotals } from '../lib/spending.js';
 
 const numOr = (v, d) => (v === '' || v === null || v === undefined || !Number.isFinite(Number(v)) ? d : Number(v));
 
@@ -200,7 +202,7 @@ function Retirement({ core, inputs }) {
   );
 }
 
-export default function Projections() {
+function ProjectionForecast() {
   const { data, today, saveConfig } = useData();
   const toast = useToast();
   const { saving, run } = useSaving();
@@ -382,6 +384,123 @@ export default function Projections() {
       </ChartCard>
 
       <Retirement core={core} inputs={inputs} />
+    </div>
+  );
+}
+
+
+function CashFlowPlan() {
+  const { data, today } = useData();
+  const budgets = data.config.budgets || {};
+  const years = Object.keys(budgets).filter((y) => budgets[y]).sort((a, b) => Number(a) - Number(b));
+  const [year, setYear] = useState(years.includes(today.slice(0, 4)) ? today.slice(0, 4) : years[years.length - 1] || '');
+  const [compare, setCompare] = useState(false);
+  const [monthlyPay, setMonthlyPay] = useState({});
+  const [bonus, setBonus] = useState({ month: '12', amount: '' });
+  useEffect(() => {
+    if (!years.includes(year) && years.length) setYear(years.includes(today.slice(0, 4)) ? today.slice(0, 4) : years[years.length - 1]);
+  }, [year, years.join(','), today]);
+
+  if (!year) return <Card title="Cash flow plan"><p className="muted">Create a budget to use the cash flow planner.</p></Card>;
+
+  const budget = budgets[year] || {};
+  const expenseItems = budget.items || [];
+  const investmentItems = budget.investmentItems || [];
+  const accountByName = new Map(data.config.accounts.map((a) => [String(a.name).toLowerCase(), a]));
+  const core = computeCore(data, today);
+  const starting = core.current.totals.cash || cashBalance;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const afterTaxTypes = new Set(['brokerage', 'roth_ira']);
+  const planned = months.map((label, i) => {
+    const m = i + 1;
+    const expense = expenseItems.reduce((sum, item) => sum + itemMonthAmount(item, m), 0);
+    const investment = investmentItems.filter((item) => afterTaxTypes.has(item.accountType))
+      .reduce((sum, item) => sum + (Number(item.annual) || 0) / 12, 0);
+    const monthKey = `${year}-${String(m).padStart(2, '0')}`;
+    const actualPay = data.records.paychecks.filter((p) => p.date?.startsWith(monthKey) && p.date <= today)
+      .reduce((sum, p) => sum + paycheckTotals(p).net - paycheckTotals(p).reimbursements, 0);
+    const actualExpense = data.records.expenses.filter((e) => e.date?.startsWith(monthKey) && e.date <= today)
+      .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+    const actualInvestment = data.records.activity.filter((a) => a.date?.startsWith(monthKey) && a.date <= today &&
+      /^(contribution|contributions)$/i.test(String(a.category || '').trim()) &&
+      afterTaxTypes.has(accountByName.get(String(a.account).toLowerCase())?.type))
+      .reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
+    const income = Number(monthlyPay[m] || 0) + (Number(bonus.month) === m ? (Number(bonus.amount) || 0) : 0);
+    return { month: label, expense, investment, income, actualPay, actualExpense, actualInvestment };
+  });
+  let running = starting;
+  const rows = planned.map((r) => {
+    const income = compare ? r.actualPay : r.income;
+    const expense = compare ? r.actualExpense : r.expense;
+    const investment = compare ? r.actualInvestment : r.investment;
+    const start = running;
+    running += income - expense - investment;
+    return { ...r, start, end: running, net: income - expense - investment };
+  });
+  const total = rows.reduce((t, r) => ({ income: t.income + (compare ? r.actualPay : r.income), expense: t.expense + (compare ? r.actualExpense : r.expense), investment: t.investment + (compare ? r.actualInvestment : r.investment) }), { income: 0, expense: 0, investment: 0 });
+  const money = (v) => dollars(v);
+  return (
+    <div className="stack">
+      <Card title="Cash flow plan" subtitle="Income is received first; budget expenses and after-tax investment contributions are then deducted each month. Inputs are temporary and are not saved.">
+        <div className="form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', alignItems: 'end' }}>
+          <Field label="Budget year">
+            <select className="input" value={year} onChange={(e) => setYear(e.target.value)}>
+              {years.map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </Field>
+          <Field label="Cash flow view">
+            <Segmented value={compare ? 'actual' : 'estimate'} onChange={(v) => setCompare(v === 'actual')} options={[{ value: 'estimate', label: 'Estimate' }, { value: 'actual', label: 'Actual' }]} />
+          </Field>
+          <Field label="Bonus paycheck month">
+            <select className="input" value={bonus.month} onChange={(e) => setBonus((b) => ({ ...b, month: e.target.value }))}>
+              {months.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+            </select>
+          </Field>
+          <Field label="Bonus paycheck amount">
+            <MoneyInput value={bonus.amount} onChange={(v) => setBonus((b) => ({ ...b, amount: v }))} />
+          </Field>
+        </div>
+        {!compare && <div className="cashflow-income-grid" style={{ marginTop: 16 }}>
+          {months.map((m, i) => <Field key={m} label={`${m} expected net pay`}>
+            <MoneyInput value={monthlyPay[i + 1] ?? ''} onChange={(v) => setMonthlyPay((p) => ({ ...p, [i + 1]: v }))} placeholder="0" />
+          </Field>)}
+        </div>}
+        <div className="tiles" style={{ marginTop: 18 }}>
+          <Stat label="Starting cash balance" value={money(starting)} sub="Current checking, savings and cash accounts" />
+          <Stat label={compare ? 'Actual net income' : 'Expected net income'} value={money(total.income)} />
+          <Stat label="Expenses" value={money(total.expense)} />
+          <Stat label="Brokerage + Roth IRA" value={money(total.investment)} sub="401(k) excluded" />
+          <Stat label="Ending cash balance" value={money(rows[11].end)} sub={signedDollars(rows[11].end - starting)} delta={rows[11].end - starting} />
+        </div>
+      </Card>
+      <Card title={`${year} monthly cash flow`} subtitle={compare ? 'Recorded transactions for the selected year; months without records remain at zero.' : 'Planned budget and manually entered take-home pay.'} flush>
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>Month</th><th className="num">Starting cash</th><th className="num">Income</th><th className="num">Expenses</th><th className="num">Investments</th><th className="num">Net change</th><th className="num">Ending cash</th></tr></thead>
+            <tbody>{rows.map((r, i) => {
+              const income = compare ? r.actualPay : r.income;
+              const expense = compare ? r.actualExpense : r.expense;
+              const investment = compare ? r.actualInvestment : r.investment;
+              return <tr key={r.month}>
+                <td><strong>{r.month}</strong></td><td className="num">{money(r.start)}</td><td className="num">{money(income)}</td><td className="num">{money(expense)}</td><td className="num">{money(investment)}</td><td className="num">{signedDollars(income - expense - investment)}</td><td className="num"><strong>{money(r.end)}</strong></td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+export default function Projections() {
+  const [tab, setTab] = useState('projections');
+  return (
+    <div className="stack">
+      <div className="tabs" role="tablist" aria-label="Projection views">
+        <button className={`tab ${tab === 'projections' ? 'on' : ''}`} role="tab" aria-selected={tab === 'projections'} onClick={() => setTab('projections')}>Projections</button>
+        <button className={`tab ${tab === 'cashflow' ? 'on' : ''}`} role="tab" aria-selected={tab === 'cashflow'} onClick={() => setTab('cashflow')}>Cash flow</button>
+      </div>
+      {tab === 'projections' ? <ProjectionForecast /> : <CashFlowPlan />}
     </div>
   );
 }
