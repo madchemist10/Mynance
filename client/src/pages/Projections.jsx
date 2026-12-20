@@ -390,13 +390,21 @@ function ProjectionForecast() {
 
 
 function CashFlowPlan() {
-  const { data, today } = useData();
+  const { data, today, saveConfig } = useData();
+  const toast = useToast();
+  const { saving, run } = useSaving();
   const budgets = data.config.budgets || {};
   const years = Object.keys(budgets).filter((y) => budgets[y]).sort((a, b) => Number(a) - Number(b));
   const [year, setYear] = useState(years.includes(today.slice(0, 4)) ? today.slice(0, 4) : years[years.length - 1] || '');
   const [compare, setCompare] = useState(false);
-  const [monthlyPay, setMonthlyPay] = useState({});
-  const [bonus, setBonus] = useState({ month: '12', amount: '' });
+  const savedInputs = data.config.settings.projection?.cashFlowInputs || {};
+  const [monthlyPay, setMonthlyPay] = useState(() => savedInputs[year]?.monthlyPay || {});
+  const [bonus, setBonus] = useState(() => savedInputs[year]?.bonus || { month: '12', amount: '' });
+  useEffect(() => {
+    const saved = data.config.settings.projection?.cashFlowInputs?.[year];
+    setMonthlyPay(saved?.monthlyPay || {});
+    setBonus(saved?.bonus || { month: '12', amount: '' });
+  }, [year, data.config.settings.projection?.cashFlowInputs]);
   useEffect(() => {
     if (!years.includes(year) && years.length) setYear(years.includes(today.slice(0, 4)) ? today.slice(0, 4) : years[years.length - 1]);
   }, [year, years.join(','), today]);
@@ -408,7 +416,7 @@ function CashFlowPlan() {
   const investmentItems = budget.investmentItems || [];
   const accountByName = new Map(data.config.accounts.map((a) => [String(a.name).toLowerCase(), a]));
   const core = computeCore(data, today);
-  const starting = core.current.totals.cash || cashBalance;
+  const starting = core.current.totals.cash || 0;
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const afterTaxTypes = new Set(['brokerage', 'roth_ira']);
   const planned = months.map((label, i) => {
@@ -439,6 +447,13 @@ function CashFlowPlan() {
   });
   const total = rows.reduce((t, r) => ({ income: t.income + (compare ? r.actualPay : r.income), expense: t.expense + (compare ? r.actualExpense : r.expense), investment: t.investment + (compare ? r.actualInvestment : r.investment) }), { income: 0, expense: 0, investment: 0 });
   const money = (v) => dollars(v);
+  const saveInputs = async () => {
+    const settings = data.config.settings;
+    const cashFlowInputs = { ...(settings.projection?.cashFlowInputs || {}), [year]: { monthlyPay, bonus } };
+    const projection = { ...(settings.projection || {}), cashFlowInputs };
+    const ok = await run(() => saveConfig('settings', { ...settings, projection })).catch(() => false);
+    if (ok) toast(`Cash flow inputs for ${year} saved`);
+  };
   return (
     <div className="stack">
       <Card title="Cash flow plan" subtitle="Income is received first; budget expenses and after-tax investment contributions are then deducted each month. Inputs are temporary and are not saved.">
@@ -465,7 +480,13 @@ function CashFlowPlan() {
             <MoneyInput value={monthlyPay[i + 1] ?? ''} onChange={(v) => setMonthlyPay((p) => ({ ...p, [i + 1]: v }))} placeholder="0" />
           </Field>)}
         </div>}
-        <div className="tiles" style={{ marginTop: 18 }}>
+        <div className="form-actions" style={{ marginTop: 14 }}>
+          <button className="btn primary" onClick={saveInputs} disabled={saving}>
+            {saving ? 'Saving…' : 'Save cash flow inputs'}
+          </button>
+          <span className="small muted">Saved per budget year and restored when you return to this tab.</span>
+        </div>
+        <div className="tiles" style={{ marginTop: 18 }}> 
           <Stat label="Starting cash balance" value={money(starting)} sub="Current checking, savings and cash accounts" />
           <Stat label={compare ? 'Actual net income' : 'Expected net income'} value={money(total.income)} />
           <Stat label="Expenses" value={money(total.expense)} />
