@@ -399,10 +399,14 @@ function CashFlowPlan() {
   const [compare, setCompare] = useState(false);
   const savedInputs = data.config.settings.projection?.cashFlowInputs || {};
   const [monthlyPay, setMonthlyPay] = useState(() => savedInputs[year]?.monthlyPay || {});
+  const [annualInterest, setAnnualInterest] = useState(() => savedInputs[year]?.annualInterest ?? Object.values(savedInputs[year]?.monthlyInterest || {}).reduce((sum, value) => sum + (Number(value) || 0), 0));
+  const [annualRewards, setAnnualRewards] = useState(() => savedInputs[year]?.annualRewards ?? Object.values(savedInputs[year]?.monthlyRewards || {}).reduce((sum, value) => sum + (Number(value) || 0), 0));
   const [bonus, setBonus] = useState(() => savedInputs[year]?.bonus || { month: '12', amount: '' });
   useEffect(() => {
     const saved = data.config.settings.projection?.cashFlowInputs?.[year];
     setMonthlyPay(saved?.monthlyPay || {});
+    setAnnualInterest(saved?.annualInterest ?? Object.values(saved?.monthlyInterest || {}).reduce((sum, value) => sum + (Number(value) || 0), 0));
+    setAnnualRewards(saved?.annualRewards ?? Object.values(saved?.monthlyRewards || {}).reduce((sum, value) => sum + (Number(value) || 0), 0));
     setBonus(saved?.bonus || { month: '12', amount: '' });
   }, [year, data.config.settings.projection?.cashFlowInputs]);
   useEffect(() => {
@@ -433,8 +437,11 @@ function CashFlowPlan() {
       /^(contribution|contributions)$/i.test(String(a.category || '').trim()) &&
       afterTaxTypes.has(accountByName.get(String(a.account).toLowerCase())?.type))
       .reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
-    const income = Number(monthlyPay[m] || 0) + (Number(bonus.month) === m ? (Number(bonus.amount) || 0) : 0);
-    return { month: label, expense, investment, income, actualPay, actualExpense, actualInvestment };
+    // Annual estimates are spread evenly across the 12 monthly cash-flow rows.
+    const interest = (Number(annualInterest) || 0) / 12;
+    const rewards = (Number(annualRewards) || 0) / 12;
+    const income = Number(monthlyPay[m] || 0) + (Number(bonus.month) === m ? (Number(bonus.amount) || 0) : 0) + interest + rewards;
+    return { month: label, expense, investment, income, interest, rewards, actualPay, actualExpense, actualInvestment };
   });
   let running = starting;
   const rows = planned.map((r) => {
@@ -449,14 +456,14 @@ function CashFlowPlan() {
   const money = (v) => dollars(v);
   const saveInputs = async () => {
     const settings = data.config.settings;
-    const cashFlowInputs = { ...(settings.projection?.cashFlowInputs || {}), [year]: { monthlyPay, bonus } };
+    const cashFlowInputs = { ...(settings.projection?.cashFlowInputs || {}), [year]: { monthlyPay, annualInterest, annualRewards, bonus } };
     const projection = { ...(settings.projection || {}), cashFlowInputs };
     const ok = await run(() => saveConfig('settings', { ...settings, projection })).catch(() => false);
     if (ok) toast(`Cash flow inputs for ${year} saved`);
   };
   return (
     <div className="stack">
-      <Card title="Cash flow plan" subtitle="Income is received first; budget expenses and after-tax investment contributions are then deducted each month. Inputs are temporary and are not saved.">
+      <Card title="Cash flow plan" subtitle="Paychecks, annual interest and annual card rewards are received first; annual estimates are spread evenly across each month. Budget expenses and after-tax investment contributions are then deducted. Inputs are saved per budget year.">
         <div className="form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', alignItems: 'end' }}>
           <Field label="Budget year">
             <select className="input" value={year} onChange={(e) => setYear(e.target.value)}>
@@ -475,11 +482,22 @@ function CashFlowPlan() {
             <MoneyInput value={bonus.amount} onChange={(v) => setBonus((b) => ({ ...b, amount: v }))} />
           </Field>
         </div>
-        {!compare && <div className="cashflow-income-grid" style={{ marginTop: 16 }}>
-          {months.map((m, i) => <Field key={m} label={`${m} expected net pay`}>
-            <MoneyInput value={monthlyPay[i + 1] ?? ''} onChange={(v) => setMonthlyPay((p) => ({ ...p, [i + 1]: v }))} placeholder="0" />
-          </Field>)}
-        </div>}
+        {!compare && <>
+          <div className="cashflow-income-grid" style={{ marginTop: 16 }}>
+            {months.map((m, i) => <Field key={m} label={`${m} expected net pay`}>
+              <MoneyInput value={monthlyPay[i + 1] ?? ''} onChange={(v) => setMonthlyPay((p) => ({ ...p, [i + 1]: v }))} placeholder="0" />
+            </Field>)}
+          </div>
+          <div className="form-grid" style={{ marginTop: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
+            <Field label="Estimated annual interest earnings">
+              <MoneyInput value={annualInterest} onChange={setAnnualInterest} placeholder="0" />
+            </Field>
+            <Field label="Estimated annual credit card rewards">
+              <MoneyInput value={annualRewards} onChange={setAnnualRewards} placeholder="0" />
+            </Field>
+          </div>
+          <p className="small muted" style={{ marginTop: 6 }}>Annual estimates are allocated evenly across the 12 monthly cash-flow rows.</p>
+        </>}
         <div className="form-actions" style={{ marginTop: 14 }}>
           <button className="btn primary" onClick={saveInputs} disabled={saving}>
             {saving ? 'Saving…' : 'Save cash flow inputs'}
@@ -494,16 +512,16 @@ function CashFlowPlan() {
           <Stat label="Ending cash balance" value={money(rows[11].end)} sub={signedDollars(rows[11].end - starting)} delta={rows[11].end - starting} />
         </div>
       </Card>
-      <Card title={`${year} monthly cash flow`} subtitle={compare ? 'Recorded transactions for the selected year; months without records remain at zero.' : 'Planned budget and manually entered take-home pay.'} flush>
+      <Card title={`${year} monthly cash flow`} subtitle={compare ? 'Recorded transactions for the selected year; months without records remain at zero.' : 'Planned budget, manually entered take-home pay, and one-twelfth of annual interest and rewards estimates.'} flush>
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>Month</th><th className="num">Starting cash</th><th className="num">Income</th><th className="num">Expenses</th><th className="num">Investments</th><th className="num">Net change</th><th className="num">Ending cash</th></tr></thead>
+            <thead><tr><th>Month</th><th className="num">Starting cash</th><th className="num">Income</th><th className="num">Interest</th><th className="num">Card rewards</th><th className="num">Expenses</th><th className="num">Investments</th><th className="num">Net change</th><th className="num">Ending cash</th></tr></thead>
             <tbody>{rows.map((r, i) => {
               const income = compare ? r.actualPay : r.income;
               const expense = compare ? r.actualExpense : r.expense;
               const investment = compare ? r.actualInvestment : r.investment;
               return <tr key={r.month}>
-                <td><strong>{r.month}</strong></td><td className="num">{money(r.start)}</td><td className="num">{money(income)}</td><td className="num">{money(expense)}</td><td className="num">{money(investment)}</td><td className="num">{signedDollars(income - expense - investment)}</td><td className="num"><strong>{money(r.end)}</strong></td>
+                <td><strong>{r.month}</strong></td><td className="num">{money(r.start)}</td><td className="num">{money(income)}</td><td className="num">{money(compare ? 0 : r.interest)}</td><td className="num">{money(compare ? 0 : r.rewards)}</td><td className="num">{money(expense)}</td><td className="num">{money(investment)}</td><td className="num">{signedDollars(income - expense - investment)}</td><td className="num"><strong>{money(r.end)}</strong></td>
               </tr>;
             })}</tbody>
           </table>
