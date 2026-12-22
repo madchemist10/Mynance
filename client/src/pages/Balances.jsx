@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useData, useToast, usePref } from '../store.jsx';
-import { Card, Field, MoneyInput, Modal, Select, Tabs, Empty, useConfirm, useSaving } from '../components/ui.jsx';
+import { Card, Field, MoneyInput, Modal, Select, Stat, Tabs, Empty, useConfirm, useSaving } from '../components/ui.jsx';
 import { ChartCard, TimeChart } from '../components/charts.jsx';
 import { ACCOUNT_GROUPS, accountTypeInfo } from '@shared/accountTypes.js';
 import { buildBalanceIndex, valueAsOf } from '../lib/balances.js';
@@ -277,6 +277,21 @@ function History() {
     : `${selectedEndYear}-12-31`;
   const rows = accountRows.filter((r) => r.date >= startDate && r.date <= endDate);
   const hasContributions = info.investment && rows.some((r) => r.contributedCarried !== null && r.contributedCarried !== undefined);
+  const latestRecord = rows.length
+    ? rows[rows.length - 1]
+    : null;
+
+  const latestBalance = latestRecord
+    ? Number(latestRecord.balance)
+    : null;
+
+  const latestContributed = latestRecord?.contributedCarried != null
+    ? Number(latestRecord.contributedCarried)
+    : null;
+
+  const latestGrowth = latestBalance !== null && latestContributed !== null
+    ? latestBalance - latestContributed
+    : null;
 
   return (
     <div className="stack">
@@ -298,6 +313,11 @@ function History() {
           aria-label="End year"
           style={{ width: 'auto' }}
         />
+      </div>
+      <div className="tiles">
+        <Stat label="Balance" value={dollars(latestBalance)} />
+        {hasContributions && <Stat label="Contributed" value={dollars(latestContributed)} />}
+        <Stat label="Growth" value={dollars(latestGrowth)} />
       </div>
       <ChartCard
         title={acc.name}
