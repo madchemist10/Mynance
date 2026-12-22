@@ -213,6 +213,38 @@ function ProjectionForecast() {
   useEffect(() => setDraft(settings.projection), [settings.projection]);
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings.projection);
 
+  // Annual net-worth goals are stored alongside the existing projection settings.
+  const currentYear = Number(today.slice(0, 4));
+  const savedGoals = settings.projection?.netWorthGoals || {};
+  const [goalYear, setGoalYear] = useState(String(currentYear));
+  const [goalDraft, setGoalDraft] = useState(
+    savedGoals[String(currentYear)] ?? '',
+  );
+
+  useEffect(() => {
+    setGoalDraft(savedGoals[goalYear] ?? '');
+  }, [goalYear, settings.projection?.netWorthGoals]);
+
+  const goalDirty = String(goalDraft) !== String(savedGoals[goalYear] ?? '');
+
+  const saveGoal = async () => {
+    if (goalDraft === '' || !Number.isFinite(Number(goalDraft))) return;
+
+    const netWorthGoals = {
+      ...(settings.projection?.netWorthGoals || {}),
+      [goalYear]: Number(goalDraft),
+    };
+    const projection = {
+      ...(settings.projection || {}),
+      netWorthGoals,
+    };
+    const ok = await run(() =>
+      saveConfig('settings', { ...settings, projection }),
+    ).catch(() => false);
+
+    if (ok) toast(`Net worth goal for ${goalYear} saved`);
+  };
+
   const inputs = useMemo(
     () => ({
       ...auto,
@@ -238,6 +270,35 @@ function ProjectionForecast() {
   }, [core, inputs, years]);
 
   const t = core.current.totals;
+
+  // Completed years use the December actual snapshot; the current year uses
+  // the latest actual net worth, even when December has not arrived.
+  const annualNetWorth = useMemo(() => {
+    const actualByYear = {};
+    core.series.forEach((point) => {
+      if (point.month.endsWith('-12')) {
+        actualByYear[point.month.slice(0, 4)] = point.netWorth;
+      }
+    });
+    actualByYear[String(currentYear)] = t.netWorth;
+
+    const yearsAvailable = [
+      ...Object.keys(actualByYear),
+      ...Object.keys(savedGoals),
+    ].map(Number).filter(Number.isFinite);
+    const firstYear = Math.min(currentYear, ...yearsAvailable);
+    const lastYear = Math.max(currentYear, ...yearsAvailable);
+
+    return Array.from({ length: lastYear - firstYear + 1 }, (_, i) => {
+      const year = String(firstYear + i);
+      return {
+        year,
+        actual: actualByYear[year],
+        goal: savedGoals[year] === undefined ? undefined : Number(savedGoals[year]),
+      };
+    });
+  }, [core.series, currentYear, t.netWorth, savedGoals]);
+
   const decIdx = nw.future.findIndex((p) => p.month.endsWith('-12'));
   const eoy = decIdx >= 0 ? nw.future[decIdx].projected : t.netWorth;
   const at = (n) => nw.future[Math.min(nw.future.length - 1, n * 12 - 1)]?.projected;
@@ -281,6 +342,85 @@ function ProjectionForecast() {
   return (
     <div className="stack">
       <Assumptions draft={draft} setDraft={setDraft} auto={auto} dirty={dirty} onSave={save} saving={saving} />
+
+      <Card
+        title="Annual net worth goals"
+        subtitle="Set a target net worth for each year and track actual progress against your goals."
+      >
+        <div
+          className="form-grid"
+          style={{
+            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+            alignItems: 'end',
+          }}
+        >
+          <Field label="Goal year">
+            <select
+              className="input"
+              value={goalYear}
+              onChange={(e) => setGoalYear(e.target.value)}
+            >
+              {Array.from({ length: 61 }, (_, i) => String(currentYear - 10 + i)).map((year) => (
+                <option key={year} value={year}>{year}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label={`Net worth goal for ${goalYear}`}>
+            <MoneyInput
+              value={goalDraft}
+              onChange={setGoalDraft}
+              placeholder="Enter target net worth"
+            />
+          </Field>
+        </div>
+        <div className="form-actions" style={{ marginTop: 14 }}>
+          <button
+            className="btn primary"
+            disabled={!goalDirty || saving || goalDraft === '' || !Number.isFinite(Number(goalDraft))}
+            onClick={saveGoal}
+          >
+            {saving ? 'Saving…' : 'Save annual goal'}
+          </button>
+          {savedGoals[goalYear] !== undefined && (
+            <span className="small muted">
+              Saved goal: {dollars(savedGoals[goalYear])}
+            </span>
+          )}
+        </div>
+      </Card>
+
+      <ChartCard
+        title="Annual net worth: actual vs goal"
+        subtitle="Completed years use December actual net worth; the current year uses today's net worth."
+        legend={[
+          { label: 'Actual net worth', color: 'var(--s1)', type: 'line' },
+          { label: 'Annual goal', color: 'var(--s2)', type: 'line' },
+        ]}
+        table={{
+          columns: [
+            { key: 'year', label: 'Year' },
+            { key: 'actual', label: 'Actual net worth', num: true, format: (v) => (v === undefined ? '—' : dollars(v)) },
+            { key: 'goal', label: 'Goal', num: true, format: (v) => (v === undefined ? '—' : dollars(v)) },
+            { key: 'difference', label: 'Above / below goal', num: true, format: (v) => (v === undefined ? '—' : signedDollars(v)) },
+          ],
+          rows: annualNetWorth.map((row) => ({
+            ...row,
+            difference: row.actual !== undefined && row.goal !== undefined
+              ? row.actual - row.goal
+              : undefined,
+          })),
+        }}
+      >
+        <TimeChart
+          data={annualNetWorth}
+          xKey="year"
+          height={320}
+          series={[
+            { key: 'actual', label: 'Actual net worth', color: 'var(--s1)', area: true },
+            { key: 'goal', label: 'Annual goal', color: 'var(--s2)' },
+          ]}
+        />
+      </ChartCard>
 
       <Card
         title={`Estimated Dec 31, ${eoyCash.year} cash position`}
