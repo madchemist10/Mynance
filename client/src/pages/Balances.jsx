@@ -222,7 +222,7 @@ function History() {
   const [editing, setEditing] = useState(null);
   const acc = accounts.find((a) => lower(a.name) === lower(account)) || accounts[0];
   const info = acc ? accountTypeInfo(acc.type) : null;
-  const rows = useMemo(() => {
+  const accountRows = useMemo(() => {
     if (!acc) return [];
 
     const list = data.records.balances
@@ -243,12 +243,61 @@ function History() {
     });
   }, [data.records.balances, acc]);
 
+  const years = useMemo(() => {
+    if (!accountRows.length) return [];
+    const firstYear = Number(accountRows[0].date.slice(0, 4));
+    const currentYear = Number(new Date().toISOString().slice(0, 4));
+    return Array.from(
+      { length: Math.max(0, currentYear - firstYear + 1) },
+      (_, i) => firstYear + i
+    );
+  }, [accountRows]);
+
+  const earliestYear = years[0];
+  const latestYear = years[years.length - 1];
+  const [startYear, setStartYear] = useState(null);
+  const [endYear, setEndYear] = useState(null);
+
+  useEffect(() => {
+    setStartYear(earliestYear ?? null);
+    setEndYear(latestYear ?? null);
+  }, [acc?.name, earliestYear, latestYear]);
+
   if (!acc) return <Card><Empty title="No accounts yet" /></Card>;
+
+  const selectedStartYear = startYear ?? earliestYear;
+  const selectedEndYear = endYear ?? latestYear;
+  const startYearRows = accountRows.filter((r) => Number(r.date.slice(0, 4)) === selectedStartYear);
+  const endYearRows = accountRows.filter((r) => Number(r.date.slice(0, 4)) === selectedEndYear);
+  const startDate = startYearRows[0]?.date ?? `${selectedStartYear}-01-01`;
+  const endDate = selectedEndYear === latestYear
+    ? (selectedEndYear === Number(new Date().toISOString().slice(0, 4))
+        ? new Date().toISOString().slice(0, 10)
+        : (endYearRows[endYearRows.length - 1]?.date ?? `${selectedEndYear}-12-31`))
+    : `${selectedEndYear}-12-31`;
+  const rows = accountRows.filter((r) => r.date >= startDate && r.date <= endDate);
+  const hasContributions = info.investment && rows.some((r) => r.contributedCarried !== null && r.contributedCarried !== undefined);
 
   return (
     <div className="stack">
       <div className="filter-bar">
         <Select small value={acc.name} onChange={setAccount} options={accounts.map((a) => ({ value: a.name, label: a.name + (a.archived ? ' (archived)' : '') }))} aria-label="Account" style={{ width: 'auto' }} />
+        <Select
+          small
+          value={String(selectedStartYear)}
+          onChange={(value) => setStartYear(Number(value))}
+          options={years.filter((year) => year <= selectedEndYear).map((year) => ({ value: String(year), label: `Start ${year}` }))}
+          aria-label="Start year"
+          style={{ width: 'auto' }}
+        />
+        <Select
+          small
+          value={String(selectedEndYear)}
+          onChange={(value) => setEndYear(Number(value))}
+          options={years.filter((year) => year >= selectedStartYear).map((year) => ({ value: String(year), label: `End ${year}` }))}
+          aria-label="End year"
+          style={{ width: 'auto' }}
+        />
       </div>
       <ChartCard
         title={acc.name}
@@ -269,6 +318,27 @@ function History() {
           <Empty>No balances recorded for this account yet.</Empty>
         )}
       </ChartCard>
+      {hasContributions && (
+        <ChartCard
+          title={`${acc.name} · Growth`}
+          subtitle="Balance minus cumulative contributions"
+          legend={[{ label: 'Growth', color: 'var(--s1)', type: 'line' }]}
+        >
+          <TimeChart
+            data={rows
+              .filter((r) => r.contributedCarried !== null && r.contributedCarried !== undefined)
+              .map((r) => ({
+                date: r.date,
+                growth: Number(r.balance) - Number(r.contributedCarried),
+              }))}
+            xKey="date"
+            xFormat={(d) => formatDate(d)}
+            series={[
+              { key: 'growth', label: 'Growth', color: 'var(--s1)', area: true },
+            ]}
+          />
+        </ChartCard>
+      )}
       <Card flush>
         <div className="table-wrap">
           <table className="table">
