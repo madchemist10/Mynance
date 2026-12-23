@@ -527,6 +527,32 @@ function BudgetCompare({ year }) {
   }, [year]);
   const baseItems = budgets[baseYear]?.items || [];
   const compareItems = budgets[compareYear]?.items || [];
+  const expensesForYear = (selectedYear) => {
+    const start = `${selectedYear}-01-01`;
+    const end = `${selectedYear}-12-31`;
+
+    return (data.records.expenses || []).filter((expense) => expense.date >= start && expense.date <= end);
+  };
+
+  const baseExpenses = expensesForYear(baseYear);
+  const compareExpenses = expensesForYear(compareYear);
+
+  const sumActualCategory = (expenses, category) =>
+    expenses
+      .filter((expense) => lower(expense.category) === lower(category))
+      .reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0);
+
+  const sumActualSubcategory = (expenses, category, subcategory) =>
+    expenses
+      .filter(
+        (expense) =>
+          lower(expense.category) === lower(category) &&
+          lower(expense.subcategory) === lower(subcategory)
+      )
+      .reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0);
+
+  const spentBudget = (spent, budget) =>
+    `${dollars(spent)} / ${dollars(budget)}`;
   const categories = expenseCategoryOptions(data.config).map(optionValue).filter(Boolean);
   const totalA = baseItems.reduce((sum, item) => sum + (Number(item.annual) || 0), 0);
   const totalB = compareItems.reduce((sum, item) => sum + (Number(item.annual) || 0), 0);
@@ -585,8 +611,8 @@ function BudgetCompare({ year }) {
                   <React.Fragment key={category}>
                     <tr>
                       <td><strong>{category}</strong></td>
-                      <td className="num">{dollars(a)}</td>
-                      <td className="num">{dollars(b)}</td>
+                      <td className="num">{spentBudget(sumActualCategory(baseExpenses, category), a)}</td>
+                      <td className="num">{spentBudget(sumActualCategory(compareExpenses, category), b)}</td>
                       <td className="num"><ChangeValue a={a} b={b} /></td>
                     </tr>
                     {relevantSubs.map((subcategory) => {
@@ -595,8 +621,8 @@ function BudgetCompare({ year }) {
                       return (
                         <tr key={`${category}-${subcategory}`}>
                           <td><span className="cell-sub" style={{ paddingLeft: 16 }}>↳ {subcategory}</span></td>
-                          <td className="num">{dollars(subA)}</td>
-                          <td className="num">{dollars(subB)}</td>
+                          <td className="num">{spentBudget(sumActualSubcategory(baseExpenses, category, subcategory), subA)}</td>
+                          <td className="num">{spentBudget(sumActualSubcategory(compareExpenses, category, subcategory), subB)}</td>
                           <td className="num"><ChangeValue a={subA} b={subB} /></td>
                         </tr>
                       );
@@ -613,8 +639,8 @@ function BudgetCompare({ year }) {
             <tfoot>
               <tr>
                 <td>Total</td>
-                <td className="num">{dollars(totalA)}</td>
-                <td className="num">{dollars(totalB)}</td>
+                <td className="num">{spentBudget(baseExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0), totalA)}</td>
+                <td className="num">{spentBudget(compareExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0), totalB)}</td>
                 <td className="num"><ChangeValue a={totalA} b={totalB} /></td>
               </tr>
             </tfoot>
