@@ -29,6 +29,7 @@ export const ACCOUNT_TYPES = {
   home: { label: 'Home / Real Estate', group: 'home' },
   mortgage: { label: 'Mortgage', group: 'mortgage', liability: true },
   loan: { label: 'Loan', group: 'loan', liability: true },
+  kids: { label: 'Kids', group: 'kids', liability: false, payment: false },
   other_asset: { label: 'Other Asset', group: 'asset' },
 };
 
@@ -43,6 +44,7 @@ export const ACCOUNT_GROUPS = {
   credit: 'Credit Cards',
   mortgage: 'Mortgage',
   loan: 'Loans',
+  kids: 'Kids',
 };
 
 export function accountTypeInfo(type) {
