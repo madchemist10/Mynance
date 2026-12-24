@@ -728,9 +728,13 @@ export default function Metrics() {
           ]}
         />
         {(tab === 'spending' || tab === 'income') && (
-          <button className={`btn sm ${exclude.length ? '' : 'ghost'}`} onClick={() => setShowExclude((v) => !v)} aria-expanded={showExclude}>
-            {exclude.length ? `Excluding ${exclude.length} categor${exclude.length > 1 ? 'ies' : 'y'}` : 'Exclude categories'}
-          </button>
+          <>
+            <button className={`btn sm ${exclude.length ? '' : 'ghost'}`} onClick={() => setShowExclude((v) => !v)} aria-expanded={showExclude}>
+              {exclude.length ? `Excluding ${exclude.length} categor${exclude.length > 1 ? 'ies' : 'y'}` : 'Exclude categories'}
+            </button>
+            <button className="link-btn small" onClick={() => setExclude(cats)}>None</button>
+            <button className="link-btn small" onClick={() => setExclude([])}>All</button>
+          </>
         )}
       </div>}
       {showExclude && (tab === 'spending' || tab === 'income') && (
@@ -743,14 +747,6 @@ export default function Metrics() {
               </button>
             );
           })}
-          <button className="link-btn small" onClick={() => setExclude(cats)}>
-            None
-          </button>
-          {exclude.length > 0 && (
-            <button className="link-btn small" onClick={() => setExclude([])}>
-              All
-            </button>
-          )}
         </div>
       )}
       {tab === 'spending' && <Spending start={start} end={end} exclude={rollupExclude} />}
