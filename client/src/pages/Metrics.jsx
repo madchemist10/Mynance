@@ -92,6 +92,7 @@ function Spending({ start, end, exclude }) {
         <button className={`btn sm ${showIncomeRatio ? '' : 'ghost'}`} onClick={() => setShowIncomeRatio((v) => !v)} aria-expanded={showIncomeRatio}>
           {showIncomeRatio ? 'Hide income percentages' : 'Expenses as % of income'}
         </button>
+      </div>
       <div className="grid-12">
         <ChartCard
           className="span-8"
@@ -110,7 +111,6 @@ function Spending({ start, end, exclude }) {
             <RankedBars items={ranked.slice(0, 25).map((t) => ({ name: t.name, value: t.total, color: rankedColors[t.name] || NEUTRAL }))} />
           </div>
         </Card>
-      </div>
       </div>
       {showIncomeRatio && (
         <Card title={`Expenses as a percentage of income · ${incomeYear}`} subtitle="Recorded expenses compared with gross and net income for the selected calendar year.">
