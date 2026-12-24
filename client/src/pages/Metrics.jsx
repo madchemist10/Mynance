@@ -34,7 +34,18 @@ const DIM_SINGULAR = { category: 'category', subcategory: 'subcategory', vendor:
 
 // ---------------- Spending ----------------
 function Spending({ start, end, exclude }) {
-  const { data } = useData();
+  const { data, today } = useData();
+  const [showIncomeRatio, setShowIncomeRatio] = useState(false);
+  const [incomeYear, setIncomeYear] = useState(today.slice(0, 4));
+  const incomeYears = [...new Set([...data.records.expenses, ...data.records.paychecks].filter((r) => r.date && r.date <= today).map((r) => r.date.slice(0, 4)))].sort().reverse();
+  const incomeYearEnd = incomeYear === today.slice(0, 4) ? today : `${incomeYear}-12-31`;
+  const incomeMonths = Number(incomeYearEnd.slice(5, 7));
+  const incomeAverages = useMemo(() => averages(ledger(data), `${incomeYear}-01-01`, incomeYearEnd, { exclude }), [data, incomeYear, incomeYearEnd, exclude]);
+  const incomeExpenses = useMemo(() => expenseBreakdown(data.records.expenses, { start: `${incomeYear}-01-01`, end: incomeYearEnd, by: null, exclude }), [data.records.expenses, incomeYear, incomeYearEnd, exclude]);
+  const annualizedGross = incomeAverages.income.monthlyGross * incomeMonths;
+  const annualizedNet = incomeAverages.income.monthly * incomeMonths;
+  const expenseToGross = annualizedGross > 0 ? incomeExpenses.grandTotal / annualizedGross : null;
+  const expenseToNet = annualizedNet > 0 ? incomeExpenses.grandTotal / annualizedNet : null;
   const [period, setPeriod] = usePref('metrics.period', 'month');
   const [by, setBy] = usePref('metrics.by', 'category');
   const breakdown = useMemo(() => expenseBreakdown(data.records.expenses, { start, end, period, by: by === 'total' ? null : by, exclude }), [data.records.expenses, start, end, period, by, exclude]);
@@ -57,6 +68,9 @@ function Spending({ start, end, exclude }) {
       </div>
       <div className="filter-bar" style={{ marginBottom: 0 }}>
         <Segmented value={period} onChange={setPeriod} options={[{ value: 'month', label: 'By month' }, { value: 'year', label: 'By year' }]} label="Group by" />
+        <button className={`btn sm ${showIncomeRatio ? '' : 'ghost'}`} onClick={() => setShowIncomeRatio((v) => !v)} aria-expanded={showIncomeRatio}>
+          {showIncomeRatio ? 'Hide income percentages' : 'Expenses as % of income'}
+        </button>
         <Segmented
           value={by}
           onChange={setBy}
@@ -70,6 +84,19 @@ function Spending({ start, end, exclude }) {
           ]}
         />
       </div>
+      {showIncomeRatio && (
+        <Card title={`Expenses as a percentage of income · ${incomeYear}`} subtitle="Recorded expenses compared with gross and net income for the selected calendar year.">
+          <div className="filter-bar" style={{ marginBottom: 16 }}>
+            <Select small value={incomeYear} onChange={setIncomeYear} aria-label="Income comparison year" style={{ width: 'auto' }} options={(incomeYears.length ? incomeYears : [today.slice(0, 4)]).map((y) => ({ value: y, label: y }))} />
+          </div>
+          <div className="tiles">
+            <Stat label="Total expenses" value={dollars(incomeExpenses.grandTotal)} />
+            <Stat label="Expenses ÷ gross income" value={pct(expenseToGross)} sub={`Gross income ${dollars(annualizedGross)}`} />
+            <Stat label="Expenses ÷ net income" value={pct(expenseToNet)} sub={`Net income ${dollars(annualizedNet)}`} />
+          </div>
+          <p className="small muted" style={{ marginTop: 12 }}>Net income uses take-home pay plus other income. The current year is measured year-to-date.</p>
+        </Card>
+      )}
       <div className="grid-12">
         <ChartCard
           className="span-8"
@@ -675,6 +702,9 @@ export default function Metrics() {
               </button>
             );
           })}
+          <button className="link-btn small" onClick={() => setExclude(cats)}>
+            Select none
+          </button>
           {exclude.length > 0 && (
             <button className="link-btn small" onClick={() => setExclude([])}>
               Clear
