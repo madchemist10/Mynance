@@ -266,3 +266,82 @@ export function balanceHistoryStart(balances, today) {
   const first = firstBalanceDate(balances);
   return first ? monthKey(first) : monthKey(today);
 }
+
+
+/**
+ * Calculates time-weighted rate of return (TWRR).
+ *
+ * @param {Array} balances
+ *   Daily account balances, one per day.
+ *
+ * @param {Array} contributions
+ *   Cumulative contributions, one per day.
+ *   Contributions should be cumulative deposits minus withdrawals.
+ *
+ * @returns {Object}
+ *   Total TWRR, annualized TWRR, and daily returns.
+ */
+export function calculateTWRR(balances, contributions) {
+  if (
+    balances.length !== contributions.length ||
+    balances.length < 2
+  ) {
+    throw new Error(
+      "Balances and contributions must have equal lengths and at least two entries."
+    );
+  }
+
+  let twrr = 1;
+  let validDays = 0;
+  let active = false;
+
+  for (let i = 1; i < balances.length; i++) {
+    const previousBalance = balances[i - 1];
+    const currentBalance = balances[i];
+
+    const dailyContribution =
+      contributions[i] - contributions[i - 1];
+
+    // No invested capital at the start of this period.
+    if (previousBalance === 0) {
+      // A new investment period begins, but its initial
+      // contribution is not itself an investment return.
+      if (currentBalance > 0) {
+        active = true;
+      }
+      continue;
+    }
+
+    const dailyReturn =
+      (currentBalance - dailyContribution) / previousBalance - 1;
+
+    // A complete loss of invested capital.
+    if (1 + dailyReturn <= 0) {
+      twrr = 0;
+      active = false;
+      validDays++;
+      continue;
+    }
+
+    twrr *= 1 + dailyReturn;
+    validDays++;
+
+    // Account has been fully liquidated.
+    if (currentBalance === 0) {
+      active = false;
+    }
+  }
+
+  const totalTWRR = twrr - 1;
+
+  const annualizedTWRR =
+    validDays > 0 && twrr > 0
+      ? Math.pow(twrr, 365 / validDays) - 1
+      : null;
+
+  return {
+    totalTWRR,
+    annualizedTWRR,
+    validDays,
+  };
+}
