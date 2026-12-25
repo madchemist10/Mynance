@@ -4,7 +4,7 @@ import { Card, Stat, Tabs, Segmented, Select, Empty, Field } from '../components
 import { ChartCard, BarsChart, TimeChart, Donut, RankedBars, colorMap, NEUTRAL } from '../components/charts.jsx';
 import { computeCore, ledger } from '../lib/metrics.js';
 import { expenseBreakdown, averages, monthlyCashflow } from '../lib/spending.js';
-import { dailySnapshots, monthlyInvestmentReturns, annualizeReturns, cumulativeReturn, buildBalanceIndex, snapshot } from '../lib/balances.js';
+import { dailySnapshots, monthlyInvestmentReturns, annualizeReturns, cumulativeReturn, buildBalanceIndex, snapshot, calculateTWRR } from '../lib/balances.js';
 import { dollars, money, pct, signedPct, signedDollars, privacyText } from '../lib/format.js';
 import { monthKey, monthLabel, monthLabelLong, addMonthKey } from '../lib/dates.js';
 import { categoryOrder } from '../lib/options.js';
@@ -386,17 +386,19 @@ function Investments({ start, end }) {
   const endDate = end < today ? end : today;
   const series = useMemo(() => dailySnapshots(accounts, index, startDate, endDate), [accounts, index, startDate, endDate]);
   const returns = useMemo(() => monthlyInvestmentReturns(accounts, index, data.records.activity, monthKey(startDate), monthKey(endDate), today), [accounts, index, data.records.activity, startDate, endDate, today]);
-  const selectedFirstDate = accounts.flatMap((account) => index.get(lower(account.name)) || []).reduce((first, row) => !first || row.date < first ? row.date : first, null);
-  const allReturns = useMemo(() => monthlyInvestmentReturns(accounts, index, data.records.activity, selectedFirstDate ? monthKey(selectedFirstDate) : monthKey(today), monthKey(today), today), [accounts, index, data.records.activity, selectedFirstDate, today]);
   const timeframeContributions = returns.reduce((sum, row) => sum + row.flows, 0);
   const selected = snapshot(accounts, index, today).totals;
   const overall = snapshot(data.config.accounts, index, today).totals;
   const value = selected.investments;
   const contributed = selected.contributed;
-  const annualized = annualizeReturns(returns);
-  const lifetime = annualizeReturns(allReturns);
   const totalGain = returns.reduce((sum, row) => sum + row.gain, 0);
   const hasContrib = series.some((row) => row.contributed !== null);
+  const twrr = useMemo(() => {
+    const balances = series.map((row) => row.value);
+    const contributions = series.map((row) => row.contributed);
+
+    return calculateTWRR(balances, contributions);
+  }, [series]);
 
   if (!invAccounts.length) {
     return (
@@ -431,7 +433,7 @@ function Investments({ start, end }) {
         <Stat label="Total contributed" value={contributed ? dollars(contributed) : '—'} sub={contributed ? `${dollars(value - contributed)} gain (${pct((value - contributed) / contributed)})` : 'Record contributions with balances'} />
         <Stat label="Contributions in range" value={signedDollars(timeframeContributions)} sub="Net investment contributions for selected timeframe" />
         <Stat label="Gain in range" value={signedDollars(totalGain)} sub={`cumulative ${signedPct(cumulativeReturn(returns))}`} />
-        <Stat label="Annualized return" value={signedPct(annualized)} sub={`${returns.filter((r) => r.active && r.return !== null).length} periods in range · lifetime ${signedPct(lifetime)}`} />
+        <Stat label="Time-weighted return" value={signedPct(twrr.totalTWRR)} sub={`Annualized ${signedPct(twrr.annualizedTWRR)}`} />
         <Stat label="Retirement share of investments" value={pct(selected.investments ? selected.retirement / selected.investments : null)} sub={`${dollars(selected.retirement)} of ${dollars(selected.investments)}`} />
         <Stat label="Investments share of net worth" value={pct(overall.netWorth > 0 ? selected.investments / overall.netWorth : null)} sub={`${pct(overall.assets ? selected.investments / overall.assets : null)} of total assets`} />
       </div>
