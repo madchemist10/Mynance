@@ -317,7 +317,7 @@ function History() {
       <div className="tiles">
         <Stat label="Balance" value={dollars(latestBalance)} />
         {hasContributions && <Stat label="Contributed" value={dollars(latestContributed)} />}
-        {hasContributions && <Stat label="Growth" value={dollars(latestGrowth)} sub={pct(latestGrowth / latestContributed)}/>}
+        {hasContributions && <Stat label="Growth" value={dollars(latestGrowth)} sub={pct(latestGrowth / latestContributed)} />}
       </div>
       <ChartCard
         title={acc.name}
