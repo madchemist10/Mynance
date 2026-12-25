@@ -143,49 +143,118 @@ export function dailySnapshots(accounts, index, startDate, endDate) {
 // Activity categories that are investment returns, not money moved in or out.
 const INTERNAL_FLOW = /^(interest|dividends?|fees?|capital gains?|reinvest(ed|ment)?)$/i;
 
-// Monthly investment performance for a set of investment accounts. Flows come from
-// the change in recorded "contributed" totals; when an account has no contributed
-// data, account activity (deposits / withdrawals) is used instead.
-// Return uses the Modified Dietz approximation: gain / (start + flows / 2).
-export function monthlyInvestmentReturns(accounts, index, activity, startKey, endKey, today) {
+
+export function monthlyInvestmentReturns(
+  accounts,
+  index,
+  activity,
+  startKey,
+  endKey,
+  today
+) {
   const inv = accounts.filter((a) => isInvestmentType(a.type));
-  const activityByAccount = new Map();
-  for (const a of activity) {
-    if ((today && a.date > today) || INTERNAL_FLOW.test(a.category || '')) continue;
-    const k = lower(a.account);
-    if (!activityByAccount.has(k)) activityByAccount.set(k, []);
-    activityByAccount.get(k).push(a);
-  }
   const out = [];
+
   for (const k of monthRange(startKey, endKey)) {
     const startDate = monthStart(k);
-    const endDate = today && monthEnd(k) > today ? today : monthEnd(k);
-    let start = 0, end = 0, flows = 0, weightedFlows = 0, active = 0;
+    const endDate =
+      today && monthEnd(k) > today ? today : monthEnd(k);
+
+    let start = 0;
+    let end = 0;
+    let flows = 0;
+    let growth = 1;
+    let active = 0;
+
     for (const acc of inv) {
       const history = index.get(lower(acc.name)) || [];
-      const firstInPeriod = history.find((v) => v.date >= startDate && v.date <= endDate);
-      const a0 = valueAsOf(index, acc.name, startDate) || firstInPeriod;
+      if (!history.length) continue;
+
+      const firstInPeriod = history.find(
+        (v) => v.date >= startDate && v.date <= endDate
+      );
+
+      const a0 = valueAsOf(index, acc.name, startDate);
       const a1 = valueAsOf(index, acc.name, endDate);
+
       if (!a1) continue;
-      active++;
-      // For an account first observed during this month, its first observation is
-      // the opening baseline. Earlier untracked days are not treated as losses.
-      const accountStartDate = a0?.date > startDate ? a0.date : startDate;
-      const opening = a0 ? Number(a0.balance) || 0 : 0;
+
+      // First observation is the opening baseline for a newly
+      // tracked account. Do not treat its initial transfer as gain.
+      const baseline = a0 || firstInPeriod;
+      if (!baseline) continue;
+
+      const opening = Number(baseline.balance) || 0;
       const closing = Number(a1.balance) || 0;
+
+      const openingContributed = baseline.contributed;
+      const closingContributed = a1.contributed;
+
+      // Without contribution history, we cannot reliably
+      // separate investment performance from external flows.
+      if (
+        openingContributed == null ||
+        closingContributed == null
+      ) {
+        continue;
+      }
+
+      const flow = Number(closingContributed) -
+        Number(openingContributed);
+
       start += opening;
       end += closing;
-      const acts = (activityByAccount.get(lower(acc.name)) || []).filter((a) => a.date > accountStartDate && a.date <= endDate);
-      const flow = a0?.contributed !== null && a0?.contributed !== undefined && a1.contributed !== null
-        ? a1.contributed - a0.contributed
-        : acts.reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
       flows += flow;
-      weightedFlows += flow / 2;
+      active++;
+
+      // No measurable return before the first invested balance.
+      if (opening <= 0) continue;
+
+      const dailyHistory = history.filter(
+        (v) =>
+          v.date > baseline.date &&
+          v.date <= endDate
+      );
+
+      let previousValue = opening;
+      let previousContributed = Number(openingContributed);
+
+      for (const row of dailyHistory) {
+        const currentValue = Number(row.balance) || 0;
+        const currentContributed = Number(row.contributed);
+
+        const dailyFlow =
+          currentContributed - previousContributed;
+
+        const dailyReturn =
+          (currentValue - dailyFlow) / previousValue - 1;
+
+        if (1 + dailyReturn <= 0) {
+          growth = 0;
+        } else {
+          growth *= 1 + dailyReturn;
+        }
+
+        previousValue = currentValue;
+        previousContributed = currentContributed;
+
+        if (currentValue === 0) break;
+      }
     }
+
     const gain = end - start - flows;
-    const denom = start + weightedFlows;
-    out.push({ month: k, start, end, flows, gain, active: active > 0, return: !active ? 0 : denom > 0 ? gain / denom : gain === 0 ? 0 : null });
+
+    out.push({
+      month: k,
+      start,
+      end,
+      flows,
+      gain,
+      active: active > 0,
+      return: active > 0 ? growth - 1 : null,
+    });
   }
+
   return out;
 }
 
