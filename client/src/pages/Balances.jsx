@@ -4,7 +4,7 @@ import { Card, Field, MoneyInput, Modal, Select, Stat, Tabs, Empty, useConfirm, 
 import { ChartCard, TimeChart } from '../components/charts.jsx';
 import { ACCOUNT_GROUPS, accountTypeInfo } from '@shared/accountTypes.js';
 import { buildBalanceIndex, valueAsOf } from '../lib/balances.js';
-import { dollars, money } from '../lib/format.js';
+import { dollars, money, pct } from '../lib/format.js';
 import { formatDate, addDays } from '../lib/dates.js';
 
 const lower = (s) => String(s ?? '').toLowerCase();
@@ -317,7 +317,7 @@ function History() {
       <div className="tiles">
         <Stat label="Balance" value={dollars(latestBalance)} />
         {hasContributions && <Stat label="Contributed" value={dollars(latestContributed)} />}
-        <Stat label="Growth" value={dollars(latestGrowth)} />
+        {hasContributions && <Stat label="Growth" value={dollars(latestGrowth)} sub={pct(latestGrowth / latestContributed)}/>}
       </div>
       <ChartCard
         title={acc.name}
