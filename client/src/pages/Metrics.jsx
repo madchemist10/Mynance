@@ -446,7 +446,7 @@ function Investments({ start, end }) {
           columns: [
             { key: 'date', label: 'Date' },
             { key: 'value', label: 'Value', num: true, format: dollars },
-            { key: 'contributed', label: 'Contributed', num: true, format: (v) => (v ? dollars(v) : '—') },
+            { key: 'contributed', label: 'Contributed', num: true, format: (v) => (v != null ? dollars(v) : '—') },
             { key: 'gain', label: 'Gain', num: true, format: (v, r) => (r.contributed ? dollars(r.value - r.contributed) : '—') },
           ],
           rows: series,

@@ -135,7 +135,7 @@ export function dailySnapshots(accounts, index, startDate, endDate) {
   const rows = [];
   for (let date = startDate; date <= endDate; date = addDays(date, 1)) {
     const totals = snapshot(accounts, index, date).totals;
-    rows.push({ date, value: totals.investments, contributed: totals.contributed || null });
+    rows.push({ date, value: totals.investments, contributed: totals.contributed ?? null });
   }
   return rows;
 }
