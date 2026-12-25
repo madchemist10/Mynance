@@ -4,7 +4,7 @@ import { Card, Stat, Tabs, Segmented, Select, Empty, Field } from '../components
 import { ChartCard, BarsChart, TimeChart, Donut, RankedBars, colorMap, NEUTRAL } from '../components/charts.jsx';
 import { computeCore, ledger } from '../lib/metrics.js';
 import { expenseBreakdown, averages, monthlyCashflow } from '../lib/spending.js';
-import { monthlySnapshots, monthlyInvestmentReturns, dailyInvestmentReturns, annualizeReturns, cumulativeReturn, buildBalanceIndex, snapshot, balanceHistoryStart } from '../lib/balances.js';
+import { dailySnapshots, monthlyInvestmentReturns, annualizeReturns, cumulativeReturn, buildBalanceIndex, snapshot } from '../lib/balances.js';
 import { dollars, money, pct, signedPct, signedDollars, privacyText } from '../lib/format.js';
 import { monthKey, monthLabel, monthLabelLong, addMonthKey } from '../lib/dates.js';
 import { categoryOrder } from '../lib/options.js';
@@ -372,30 +372,31 @@ function IncomeSavings({ start, end, exclude }) {
 function Investments({ start, end }) {
   const { data, today } = useData();
   const [scope, setScope] = usePref('metrics.invScope', 'all');
-  const [returnBasis, setReturnBasis] = usePref('metrics.returnBasis', 'monthly');
   const invAccounts = data.config.accounts.filter((a) => isInvestmentType(a.type));
+  const institutions = [...new Set(invAccounts.map((a) => String(a.institution || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const accounts = useMemo(() => {
     if (scope === 'all') return invAccounts;
     if (scope === 'retirement' || scope === 'brokerage') return invAccounts.filter((a) => accountTypeInfo(a.type).group === scope);
+    if (scope.startsWith('institution:')) return invAccounts.filter((a) => String(a.institution || '').trim() === scope.slice(12));
     return invAccounts.filter((a) => a.name === scope);
   }, [scope, invAccounts]);
 
   const index = useMemo(() => buildBalanceIndex(data.records.balances), [data.records.balances]);
-  const startKey = monthKey(start);
-  const endKey = monthKey(end);
-  const series = useMemo(() => monthlySnapshots(accounts, index, startKey, endKey, today).map((s) => ({ month: s.month, value: s.investments, contributed: s.contributed || null })), [accounts, index, startKey, endKey, today]);
-  const calculateReturns = returnBasis === 'daily' ? dailyInvestmentReturns : monthlyInvestmentReturns;
-  const returns = useMemo(() => calculateReturns(accounts, index, data.records.activity, startKey, endKey, today), [calculateReturns, accounts, index, data.records.activity, startKey, endKey, today]);
-  const allReturns = useMemo(() => calculateReturns(accounts, index, data.records.activity, balanceHistoryStart(data.records.balances, today), monthKey(today), today), [calculateReturns, accounts, index, data.records.activity, data.records.balances, today]);
+  const startDate = start;
+  const endDate = end < today ? end : today;
+  const series = useMemo(() => dailySnapshots(accounts, index, startDate, endDate), [accounts, index, startDate, endDate]);
+  const returns = useMemo(() => monthlyInvestmentReturns(accounts, index, data.records.activity, monthKey(startDate), monthKey(endDate), today), [accounts, index, data.records.activity, startDate, endDate, today]);
+  const selectedFirstDate = accounts.flatMap((account) => index.get(lower(account.name)) || []).reduce((first, row) => !first || row.date < first ? row.date : first, null);
+  const allReturns = useMemo(() => monthlyInvestmentReturns(accounts, index, data.records.activity, selectedFirstDate ? monthKey(selectedFirstDate) : monthKey(today), monthKey(today), today), [accounts, index, data.records.activity, selectedFirstDate, today]);
   const timeframeContributions = returns.reduce((sum, row) => sum + row.flows, 0);
-  const now = snapshot(data.config.accounts, index, today).totals;
-  const sub = snapshot(accounts, index, today).totals;
-  const value = sub.investments;
-  const contributed = sub.contributed;
+  const selected = snapshot(accounts, index, today).totals;
+  const overall = snapshot(data.config.accounts, index, today).totals;
+  const value = selected.investments;
+  const contributed = selected.contributed;
   const annualized = annualizeReturns(returns);
   const lifetime = annualizeReturns(allReturns);
-  const totalGain = returns.reduce((s, r) => s + r.gain, 0);
-  const hasContrib = series.some((s) => s.contributed);
+  const totalGain = returns.reduce((sum, row) => sum + row.gain, 0);
+  const hasContrib = series.some((row) => row.contributed !== null);
 
   if (!invAccounts.length) {
     return (
@@ -410,7 +411,6 @@ function Investments({ start, end }) {
   return (
     <div className="stack">
       <div className="filter-bar" style={{ marginBottom: 0 }}>
-        <Segmented value={returnBasis} onChange={setReturnBasis} label="Return calculation" options={[{ value: 'monthly', label: 'Monthly' }, { value: 'daily', label: 'Daily' }]} />
         <Select
           small
           value={scope}
@@ -421,6 +421,7 @@ function Investments({ start, end }) {
             { value: 'all', label: 'All investments' },
             { value: 'retirement', label: 'Retirement accounts' },
             { value: 'brokerage', label: 'Brokerage accounts' },
+            ...(institutions.length ? [{ group: 'Institutions', options: institutions.map((name) => ({ value: `institution:${name}`, label: name })) }] : []),
             { group: 'Accounts', options: invAccounts.map((a) => ({ value: a.name, label: a.name })) },
           ]}
         />
@@ -430,9 +431,9 @@ function Investments({ start, end }) {
         <Stat label="Total contributed" value={contributed ? dollars(contributed) : '—'} sub={contributed ? `${dollars(value - contributed)} gain (${pct((value - contributed) / contributed)})` : 'Record contributions with balances'} />
         <Stat label="Contributions in range" value={signedDollars(timeframeContributions)} sub="Net investment contributions for selected timeframe" />
         <Stat label="Gain in range" value={signedDollars(totalGain)} sub={`cumulative ${signedPct(cumulativeReturn(returns))}`} />
-        <Stat label="Annualized return" value={signedPct(annualized)} sub={`${returns.filter((r) => r.return !== null).length} periods in range · lifetime ${signedPct(lifetime)}`} />
-        <Stat label="Retirement share of investments" value={pct(now.investments ? now.retirement / now.investments : null)} sub={`${dollars(now.retirement)} of ${dollars(now.investments)}`} />
-        <Stat label="Investments share of net worth" value={pct(now.netWorth > 0 ? now.investments / now.netWorth : null)} sub={`${pct(now.assets ? now.investments / now.assets : null)} of total assets`} />
+        <Stat label="Annualized return" value={signedPct(annualized)} sub={`${returns.filter((r) => r.active && r.return !== null).length} periods in range · lifetime ${signedPct(lifetime)}`} />
+        <Stat label="Retirement share of investments" value={pct(selected.investments ? selected.retirement / selected.investments : null)} sub={`${dollars(selected.retirement)} of ${dollars(selected.investments)}`} />
+        <Stat label="Investments share of net worth" value={pct(overall.netWorth > 0 ? selected.investments / overall.netWorth : null)} sub={`${pct(overall.assets ? selected.investments / overall.assets : null)} of total assets`} />
       </div>
       <ChartCard
         title="Contributions vs value"
@@ -443,7 +444,7 @@ function Investments({ start, end }) {
         ]}
         table={{
           columns: [
-            { key: 'month', label: 'Month', format: monthLabelLong },
+            { key: 'date', label: 'Date' },
             { key: 'value', label: 'Value', num: true, format: dollars },
             { key: 'contributed', label: 'Contributed', num: true, format: (v) => (v ? dollars(v) : '—') },
             { key: 'gain', label: 'Gain', num: true, format: (v, r) => (r.contributed ? dollars(r.value - r.contributed) : '—') },
@@ -453,16 +454,16 @@ function Investments({ start, end }) {
       >
         <TimeChart
           data={series}
-          xKey="month"
-          xFormat={(k) => monthLabel(k)}
-          labelFormat={monthLabelLong}
+          xKey="date"
+          xFormat={(date) => date.slice(5)}
+          labelFormat={(date) => date}
           series={[{ key: 'value', label: 'Value', color: 'var(--s1)', area: true }, ...(hasContrib ? [{ key: 'contributed', label: 'Contributed', color: 'var(--s2)' }] : [])]}
           height={300}
         />
       </ChartCard>
       <ChartCard
-        title={returnBasis === 'daily' ? 'Daily-weighted gain' : 'Monthly gain'}
-        subtitle={returnBasis === 'daily' ? 'Period return weighted by the actual dates of recorded cash flows' : 'Percent gain each month, net of contributions'}
+        title="Monthly gain"
+        subtitle="Monthly performance from the first day of the month (or first available account observation) through the last available day of the month, net of contributions"
         table={{
           columns: [
             { key: 'month', label: 'Month', format: monthLabelLong },
@@ -488,7 +489,7 @@ function Investments({ start, end }) {
             cellColor={(d) => (d.return < 0 ? 'var(--s8)' : 'var(--s1)')}
           />
         ) : (
-          <Empty>Record balances for at least two month ends to see investment gains.</Empty>
+          <Empty>Record investment balances to see monthly gains.</Empty>
         )}
       </ChartCard>
     </div>

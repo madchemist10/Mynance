@@ -1,5 +1,5 @@
 import { accountTypeInfo, isInvestmentType } from '@shared/accountTypes.js';
-import { monthRange, monthEnd, addMonthKey, monthKey, daysBetween } from './dates.js';
+import { monthRange, monthEnd, monthStart, addMonthKey, monthKey, daysBetween, addDays } from './dates.js';
 
 const lower = (s) => String(s ?? '').toLowerCase();
 
@@ -127,6 +127,19 @@ export function monthlySnapshots(accounts, index, startKey, endKey, today) {
   });
 }
 
+// One point per calendar day. Before an account has its first recorded balance it
+// contributes zero to the selected portfolio; after that, the latest balance is
+// carried forward. This keeps the portfolio timeline continuous without inventing
+// observations before an account was first tracked.
+export function dailySnapshots(accounts, index, startDate, endDate) {
+  const rows = [];
+  for (let date = startDate; date <= endDate; date = addDays(date, 1)) {
+    const totals = snapshot(accounts, index, date).totals;
+    rows.push({ date, value: totals.investments, contributed: totals.contributed || null });
+  }
+  return rows;
+}
+
 // Activity categories that are investment returns, not money moved in or out.
 const INTERNAL_FLOW = /^(interest|dividends?|fees?|capital gains?|reinvest(ed|ment)?)$/i;
 
@@ -145,36 +158,36 @@ export function monthlyInvestmentReturns(accounts, index, activity, startKey, en
   }
   const out = [];
   for (const k of monthRange(startKey, endKey)) {
-    const s = monthEnd(addMonthKey(k, -1));
-    let e = monthEnd(k);
-    if (today && e > today) e = today;
-    let start = 0;
-    let end = 0;
-    let flows = 0;
-    let n = 0;
+    const startDate = monthStart(k);
+    const endDate = today && monthEnd(k) > today ? today : monthEnd(k);
+    let start = 0, end = 0, flows = 0, weightedFlows = 0, active = 0;
     for (const acc of inv) {
-      const a0 = valueAsOf(index, acc.name, s);
-      const a1 = valueAsOf(index, acc.name, e);
-      if (!a0 || !a1) continue; // account wasn't tracked at the start of the month
-      n++;
-      start += a0.balance;
-      end += a1.balance;
-      if (a0.contributed !== null && a1.contributed !== null) {
-        flows += a1.contributed - a0.contributed;
-      } else {
-        for (const act of activityByAccount.get(lower(acc.name)) || []) {
-          if (act.date > s && act.date <= e) flows += act.amount || 0;
-        }
-      }
+      const history = index.get(lower(acc.name)) || [];
+      const firstInPeriod = history.find((v) => v.date >= startDate && v.date <= endDate);
+      const a0 = valueAsOf(index, acc.name, startDate) || firstInPeriod;
+      const a1 = valueAsOf(index, acc.name, endDate);
+      if (!a1) continue;
+      active++;
+      // For an account first observed during this month, its first observation is
+      // the opening baseline. Earlier untracked days are not treated as losses.
+      const accountStartDate = a0?.date > startDate ? a0.date : startDate;
+      const opening = a0 ? Number(a0.balance) || 0 : 0;
+      const closing = Number(a1.balance) || 0;
+      start += opening;
+      end += closing;
+      const acts = (activityByAccount.get(lower(acc.name)) || []).filter((a) => a.date > accountStartDate && a.date <= endDate);
+      const flow = a0?.contributed !== null && a0?.contributed !== undefined && a1.contributed !== null
+        ? a1.contributed - a0.contributed
+        : acts.reduce((sum, a) => sum + (Number(a.amount) || 0), 0);
+      flows += flow;
+      weightedFlows += flow / 2;
     }
-    if (n === 0) continue;
     const gain = end - start - flows;
-    const denom = start + flows / 2;
-    out.push({ month: k, start, end, flows, gain, return: denom > 0 ? gain / denom : null });
+    const denom = start + weightedFlows;
+    out.push({ month: k, start, end, flows, gain, active: active > 0, return: !active ? 0 : denom > 0 ? gain / denom : gain === 0 ? 0 : null });
   }
   return out;
 }
-
 
 
 // Daily-weighted Modified Dietz returns. Each external cash flow is weighted by
@@ -225,7 +238,7 @@ export function dailyInvestmentReturns(accounts, index, activity, startKey, endK
 
 // Chain monthly returns into an annualized (time-weighted) rate.
 export function annualizeReturns(monthly) {
-  const valid = monthly.filter((m) => m.return !== null && Number.isFinite(m.return));
+  const valid = monthly.filter((m) => m.active !== false && m.return !== null && Number.isFinite(m.return));
   if (!valid.length) return null;
   const growth = valid.reduce((g, m) => g * (1 + m.return), 1);
   if (growth <= 0) return -1;
@@ -233,7 +246,7 @@ export function annualizeReturns(monthly) {
 }
 
 export function cumulativeReturn(monthly) {
-  const valid = monthly.filter((m) => m.return !== null && Number.isFinite(m.return));
+  const valid = monthly.filter((m) => m.active !== false && m.return !== null && Number.isFinite(m.return));
   if (!valid.length) return null;
   return valid.reduce((g, m) => g * (1 + m.return), 1) - 1;
 }

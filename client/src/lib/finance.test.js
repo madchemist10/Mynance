@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { addMonths, monthRange, daysBetween, monthEnd, addDays } from './dates.js';
-import { buildBalanceIndex, valueAsOf, snapshot, monthlySnapshots, monthlyInvestmentReturns, dailyInvestmentReturns, annualizeReturns, creditCardBalanceProjection } from './balances.js';
+import { buildBalanceIndex, valueAsOf, snapshot, monthlySnapshots, dailySnapshots, monthlyInvestmentReturns, dailyInvestmentReturns, annualizeReturns, creditCardBalanceProjection } from './balances.js';
 import { paycheckTotals, monthlyCashflow, averages, expenseBreakdown, currentSalary, salaryHistory, nextPaycheckDate } from './spending.js';
 import { itemMonthAmount, budgetByMonth, budgetVsActual, burnDown, projectSpending } from './budget.js';
 import { projectNetWorth, retirementPlan, projectInvestments } from './projections.js';
@@ -73,6 +73,29 @@ describe('balances', () => {
     expect(r[0].gain).toBe(600);
     expect(r[0].return).toBeCloseTo(600 / 30500, 6);
     expect(annualizeReturns([{ return: 0.01 }, { return: 0.01 }])).toBeCloseTo(1.01 ** 12 - 1, 6);
+  });
+
+  it('builds a continuous daily series with zero before the first account observation', () => {
+    const selected = [{ name: 'Brokerage', type: 'brokerage' }];
+    const daily = dailySnapshots(selected, index, '2026-01-30', '2026-02-02');
+    expect(daily.map((row) => row.date)).toEqual(['2026-01-30', '2026-01-31', '2026-02-01', '2026-02-02']);
+    expect(daily[0].value).toBe(0);
+    expect(daily[1].value).toBe(10000);
+    expect(daily[3].value).toBe(10000);
+  });
+
+  it('uses the first available observation as the opening baseline for a newly tracked account', () => {
+    const newlyTracked = [{ name: 'New brokerage', type: 'brokerage' }];
+    const newIndex = buildBalanceIndex([
+      { date: '2026-02-10', account: 'New brokerage', balance: 5000, contributed: 5000 },
+      { date: '2026-02-28', account: 'New brokerage', balance: 5200, contributed: 5000 },
+    ]);
+    const result = monthlyInvestmentReturns(newlyTracked, newIndex, [], '2026-02', '2026-02', '2026-02-28');
+    expect(result).toHaveLength(1);
+    expect(result[0].start).toBe(5000);
+    expect(result[0].end).toBe(5200);
+    expect(result[0].gain).toBe(200);
+    expect(result[0].return).toBeCloseTo(0.04, 6);
   });
 
   it('builds a monthly series', () => {
