@@ -386,15 +386,11 @@ function Investments({ start, end }) {
   const endDate = end < today ? end : today;
   const series = useMemo(() => dailySnapshots(accounts, index, startDate, endDate), [accounts, index, startDate, endDate]);
   const returns = useMemo(() => monthlyInvestmentReturns(accounts, index, data.records.activity, monthKey(startDate), monthKey(endDate), today), [accounts, index, data.records.activity, startDate, endDate, today]);
-  const selectedFirstDate = accounts.flatMap((account) => index.get(lower(account.name)) || []).reduce((first, row) => !first || row.date < first ? row.date : first, null);
-  const allReturns = useMemo(() => monthlyInvestmentReturns(accounts, index, data.records.activity, selectedFirstDate ? monthKey(selectedFirstDate) : monthKey(today), monthKey(today), today), [accounts, index, data.records.activity, selectedFirstDate, today]);
   const timeframeContributions = returns.reduce((sum, row) => sum + row.flows, 0);
   const selected = snapshot(accounts, index, today).totals;
   const overall = snapshot(data.config.accounts, index, today).totals;
   const value = selected.investments;
   const contributed = selected.contributed;
-  const annualized = annualizeReturns(returns);
-  const lifetime = annualizeReturns(allReturns);
   const totalGain = returns.reduce((sum, row) => sum + row.gain, 0);
   const hasContrib = series.some((row) => row.contributed !== null);
   const twrr = useMemo(() => {
