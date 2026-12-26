@@ -214,6 +214,7 @@ export function ActivityForm({ initial, onDone }) {
     if (/credit.?card|card.?payment/i.test(f.category) && !f.target_account) return setError('Choose the credit card being paid');
     if (/transfer/i.test(f.category) && !f.target_account) return setError('Choose the account to transfer to');
     if (/contribution/i.test(f.category) && !f.target_account) return setError('Choose the account contributing from');
+    if (/^sink/i.test(f.category) && !f.target_account) return setError('Choose the account to sink from');
     const rec = { ...f, amount: dir === 'out' ? -Math.abs(f.amount) : Math.abs(f.amount) };
     const ok = await run(async () => {
       if (editing) await update('activity', initial.id, rec);
@@ -242,44 +243,29 @@ export function ActivityForm({ initial, onDone }) {
         <Field label="Amount" className="full">
           <MoneyInput big value={f.amount} onChange={(v) => set('amount', v)} autoFocus />
         </Field>
-        <Field label={/contribution/i.test(f.category) ? 'To account' : /transfer/i.test(f.category) ? 'From account' : /credit.?card|card.?payment/i.test(f.category) ? 'Paid from account' : 'Account'}>
+        <Field label={/contribution/i.test(f.category) ? 'To account' : /transfer|^sink/i.test(f.category) ? 'From account' : /credit.?card|card.?payment/i.test(f.category) ? 'Paid from account' : 'Account'}>
           <Select value={f.account} onChange={(v) => set('account', v)} options={accountOptions(config, { keep: initial?.account })} placeholder="Choose…" />
         </Field>
         <Field label="Category">
-          <Select value={f.category} onChange={(v) => { set('category', v); if (!/credit.?card|card.?payment|transfer|contribution/i.test(v)) set('target_account', ''); }} options={activityCategoryOptions(config, initial?.category)} placeholder="Choose…" />
+          <Select value={f.category} onChange={(v) => { set('category', v); if (!/credit.?card|card.?payment|transfer|contribution|^sink/i.test(v)) set('target_account', ''); }} options={activityCategoryOptions(config, initial?.category)} placeholder="Choose…" />
         </Field>
         {(
           /transfer/i.test(f.category) ||
           /contribution/i.test(f.category) ||
+          /^sink/i.test(f.category) ||
           (
             config.accounts.some((a) => a.type === 'credit_card' && !a.archived) &&
             /credit.?card|card.?payment/i.test(f.category)
           )
         ) && (
-          <Field
-            label={
-              /transfer/i.test(f.category)
-                ? 'Transfer to account'
-                : /contribution/i.test(f.category)
-                  ? 'Contribution account'
-                  : 'Credit card being paid'
-            }
-            className="full"
-          >
+          <Field label={/^sink/i.test(f.category) ? 'Sink from account' : /transfer/i.test(f.category) ? 'Transfer to account' : /contribution/i.test(f.category) ? 'Contribution account' : 'Credit card being paid'} className="full">
             <Select
               value={f.target_account || ''}
               onChange={(v) => set('target_account', v)}
               options={accountOptions(config, {
                 keep: initial?.target_account
               })}
-              placeholder={
-                /transfer/i.test(f.category)
-                  ? 'Choose destination account…'
-                  : /contribution/i.test(f.category)
-                    ? 'Choose contribution account…'
-                    : 'Choose the card…'
-              }
-            />
+              placeholder={/^sink/i.test(f.category) ? 'Choose from account…' : /transfer/i.test(f.category) ? 'Choose destination account…' : /contribution/i.test(f.category) ? 'Choose contribution account…' : 'Choose the card…'}/>
           </Field>
         )}
         <DateField value={f.date} onChange={(v) => set('date', v)} today={today} />
