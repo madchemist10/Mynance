@@ -80,11 +80,10 @@ export function checkRefs(name, rec, ctx) {
     if (!acc) errors.push(`Unknown account "${rec.account}"`);
     else rec.account = acc.name;
   }
-  if (name === 'activity' && rec.target_account && !/credit.?card|card.?payment/i.test(rec.category || '')) errors.push('Only credit card payment activity can target a credit card');
+  if (name === 'activity' && rec.target_account && !/credit.?card|card.?payment|transfer|contribution|^sink/i.test(rec.category || '')) errors.push('Only credit card payment, transfer, contribution, or sink activity can target a target account');
   if (name === 'activity' && rec.target_account) {
     const target = ctx.accounts.get(lower(rec.target_account));
     if (!target) errors.push(`Unknown target account "${rec.target_account}"`);
-    else if (target.type !== 'credit_card') errors.push('Payment target must be a credit card');
     else rec.target_account = target.name;
   }
   if (name === 'activity') {
