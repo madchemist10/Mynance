@@ -581,18 +581,25 @@ function NetWorthGrowth() {
   const { data, today } = useData();
 
   const years = useMemo(() => {
-    const firstYear = Math.min(
-      ...data.records.balances
-        .filter((r) => r.date)
-        .map((r) => Number(r.date.slice(0, 4))),
-      Number(today.slice(0, 4))
+    const balances = data?.records?.balances || [];
+
+    const recordedYears = balances
+      .filter((r) => r?.date)
+      .map((r) => Number(r.date.slice(0, 4)))
+      .filter(Number.isFinite);
+
+    const currentYear = Number(today.slice(0, 4));
+
+    const firstYear = recordedYears.reduce(
+      (min, year) => Math.min(min, year),
+      currentYear
     );
 
     return Array.from(
-      { length: Number(today.slice(0, 4)) - firstYear + 1 },
+      { length: currentYear - firstYear + 1 },
       (_, i) => String(firstYear + i)
     );
-  }, [data.records.balances, today]);
+  }, [data?.records?.balances, today]);
 
   const [startYear, setStartYear] = useState(
     () => String(Number(today.slice(0, 4)) - 1)
