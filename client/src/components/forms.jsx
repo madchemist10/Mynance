@@ -243,7 +243,7 @@ export function ActivityForm({ initial, onDone }) {
         <Field label="Amount" className="full">
           <MoneyInput big value={f.amount} onChange={(v) => set('amount', v)} autoFocus />
         </Field>
-        <Field label={/contribution/i.test(f.category) ? 'To account' : /transfer|^sink/i.test(f.category) ? 'From account' : /credit.?card|card.?payment/i.test(f.category) ? 'Paid from account' : 'Account'}>
+        <Field label={'Account'}>
           <Select value={f.account} onChange={(v) => set('account', v)} options={accountOptions(config, { keep: initial?.account })} placeholder="Choose…" />
         </Field>
         <Field label="Category">
@@ -258,14 +258,14 @@ export function ActivityForm({ initial, onDone }) {
             /credit.?card|card.?payment/i.test(f.category)
           )
         ) && (
-          <Field label={/^sink/i.test(f.category) ? 'Sink from account' : /transfer/i.test(f.category) ? 'Transfer to account' : /contribution/i.test(f.category) ? 'Contribution account' : 'Credit card being paid'} className="full">
+          <Field label={/^sink/i.test(f.category) ? 'Sink from account' : /transfer/i.test(f.category) ? 'Transfer account' : /contribution/i.test(f.category) ? 'Contribution account' : 'Credit card being paid'} className="full">
             <Select
               value={f.target_account || ''}
               onChange={(v) => set('target_account', v)}
               options={accountOptions(config, {
                 keep: initial?.target_account
               })}
-              placeholder={/^sink/i.test(f.category) ? 'Choose from account…' : /transfer/i.test(f.category) ? 'Choose destination account…' : /contribution/i.test(f.category) ? 'Choose contribution account…' : 'Choose the card…'}/>
+              placeholder={/^sink|contribution|transfer/i.test(f.category) ? 'Choose account…' : 'Choose the card…'}/>
           </Field>
         )}
         <DateField value={f.date} onChange={(v) => set('date', v)} today={today} />
